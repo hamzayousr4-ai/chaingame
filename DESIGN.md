@@ -72,6 +72,14 @@ Sliders: chain length, chain weight, swing force (air control while hooked), yan
 - Tether needs a 6th button. If it feels clumsy, the alternative is "double-tap launch while hooked".
 - There are no touch controls, so it won't be playable on iPhone in this version.
 
+## 10b. Art direction target (later, after gameplay is locked)
+Reference: `art/reference/world-mood-target.png`. It's the look to aim for, but **less detailed**. Art waits until the movement, physics and enemy behaviour feel right.
+- **Palette:** cool moonlit violet and plum, not the warm red dusk the prototype uses. A pale full moon is the main light. Deep red is kept for small accents (banners, spikes, enemy eyes). A warm lantern or brazier glow appears sparingly.
+- **Depth:** 3–4 parallax layers. Near silhouettes of foliage and stone, a mid layer of ruined aqueduct arches and spires, layered fog bands, and the distant castle against the moon.
+- **Set dressing:** crumbling brick with chunky edges, overhangs with hanging stalactite trim, chains and lanterns hanging from beams, torn red banners, ivy, a statue with a brazier. Hanging chains fit the theme, and they could later double as hookable anchors (iron rings stay the hookable language).
+- **Hero:** matches `hero-idle.png` and already sits well in this scene.
+- **"Less detailed" means:** fewer texture pixels per tile, flatter colour fields and a smaller palette per layer. Keep the silhouettes and the depth, and drop the noise. The gameplay layer must stay the most readable thing on screen.
+
 ## 11. Build log (v0.2, first playable, Dec 2026)
 Changes made while building, after physics testing showed problems with the v0.1 rules:
 - **Throw hooks, swing slices.** A thrown head flies at 720 px/s, so under the v0.1 rule every throw sliced grunts dead and "hook an enemy" never happened. Now the first straight throw *bites and connects* (5 stab damage). Slicing only applies once the chain is swinging, whipped by a yank or returning (returning slices do half damage).
