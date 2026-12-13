@@ -104,6 +104,36 @@ export class Enemy {
     return !raycast(b.x, b.y - b.hh * 0.6, h.x, h.y - 6, w.staticSolids);
   }
 
+  tug(dt) {
+    const b = this.body, w = this.world, hb = this.hero.body;
+    if (!(this.grip > 0)) { this.grip = 0.001; b.setMass(6); sfx.tell(true); if (w.director) w.director.event('breaker'); }
+    this.grip += dt;
+    this.state = 'tug'; this.attackActive = false; w.releaseToken(this);
+    const dir = sign(hb.x - b.x) || this.facing;
+    this.facing = dir;
+    b.vx = approach(b.vx, -dir * 30, 900 * dt);      // digs in, leaning back
+    // it hauls the chain: you get dragged toward it
+    if (w.chain.state === 'hooked' && w.chain.heroAttached !== false) hb.vx = approach(hb.vx, -dir * 120, 500 * dt);
+    if (this.grip > 1.4) {
+      // it wins: you're wrenched off your feet toward it
+      hb.vx = -dir * 330; hb.vy = -160; hb.onGround = false;
+      w.chain.release();
+      w.camera.kick(-dir, 0, 2.5);
+      sfx.yank(false); sfx.hurt();
+      this.endTug(); this.cd = 0.6;
+    }
+  }
+  endTug() { this.grip = 0; this.body.setMass(1); if (this.state === 'tug') this.state = 'approach'; }
+  // the hero yanked while it held on: it loses its grip and flies
+  loseGrip() {
+    if (!(this.grip > 0)) return false;
+    this.endTug();
+    this.stun = Math.max(this.stun, 1.0); this.flung = true;
+    this.world.particles.sparks(this.body.x, this.body.y - 4, 0, -1, 10, 180);
+    sfx.snap();
+    return true;
+  }
+
   heroInArea(pad = 40) {
     const a = this.encounter ? this.encounter.area : null, h = this.hero.body;
     return !a || (h.x > a.x - pad && h.x < a.x + a.w + pad && h.y > a.y - pad && h.y < a.y + a.h + pad);
@@ -180,6 +210,13 @@ export class Enemy {
       w.releaseToken(this);
     }
 
+    // CHAINBREAKER: a grunt that grabs your chain when hooked and hauls on it.
+    // Yank while it pulls to tear it free (it flies to you); let it pull for
+    // 1.4 s and it wins, wrenching you off your feet toward it.
+    if (this.breaker) {
+      if (this.hooked > 0 && (this.grip > 0 || (this.stun <= 0.2 && b.speed() < 260))) { this.flung = false; this.stun = 0; b.vy += CFG.gravity * dt; this.tug(dt); return; }
+      if (this.grip > 0) this.endTug();
+    }
     const owned = this.stun > 0 || this.flung || (this.hooked > 0 && this.type !== 'brute');
     if (owned) {
       w.releaseToken(this);

@@ -183,6 +183,13 @@ Driven by the audit in [AUDIT.md](AUDIT.md): the game felt like a test room. Mai
 ### v0.8.1: planted spikes (done)
 A throw that bites into stone (above 200 px/s, any stone except gates) drives an iron spike there. It holds exactly like a ring: you can swing from it, reel up it, and tether enemies to it. Only one spike exists at a time: a new one pulls the old one out, and dying clears it. Tested by script: swinging across the chasm from a spike in the rampart underside, climbing the shaft by spiking the wall and reeling, and tethering a grunt to a spike in the floor.
 
+### v0.8.2: the Chainbreaker (done)
+The Chainbreaker is a grunt in rust-red rags. When you hook it, it grabs the chain, digs in and hauls you toward it (a tug of war).
+- **Yank while it pulls:** it loses its grip and flies at you; swing it into stone.
+- **Hold on for 1.4 s:** it wins, wrenching you off your feet toward it, and the chain comes loose.
+
+There is one in the Well's second wave and one in the Hall's first group, plus a one-time hint. Both outcomes are tested by script.
+
 ### NEXT SESSION (handoff, agreed with the user)
 1. ~~**Plant your own anchors**~~ (done in v0.8.1; the notes below are kept for reference):
    - A throw that hits stone (rather than an enemy or ring) sticks there.
@@ -193,7 +200,7 @@ A throw that bites into stone (above 200 px/s, any stone except gates) drives an
    - Check `chain.contacts` (flight hitting a static solid) and the wrap logic.
    - Test: swing from a planted anchor across the chasm and up the shaft.
 2. **Tether as the core verb:** already unlocked. Add a hint early in the Outer Yard. Check that a hooked enemy can be tethered to a planted anchor, a ring or another enemy, and that flinging one drags the other.
-3. **Chain-aware enemies, only slightly:** at most one new type, the **Chainbreaker**, a grunt variant that grabs your chain when hooked and pulls back (a tug of war). Yank at the right moment to win and fling it. Place one in the Well and one in the Hall.
+3. ~~**Chain-aware enemies, only slightly**~~ (done in v0.8.2): at most one new type, the **Chainbreaker**, a grunt variant that grabs your chain when hooked and pulls back (a tug of war). Yank at the right moment to win and fling it. Place one in the Well and one in the Hall.
 4. Then: retune encounter difficulty after a human run, and add hints for the new verbs.
 
 **Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `impact.js` (impact director), `levels/` (level data), `director.js` (the keep's encounter loop), `render/` (`scene.js` level art built from data + backdrop, `enemyArt.js`, `chainArt.js`, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.

@@ -292,6 +292,7 @@ export class Renderer {
       return moving ? ['walk', walkF] : ['idle', 0];
     }
     const st = e.state;
+    if (st === 'tug') return ['tug', 0];
     if (hurt && st !== 'down') return ['hurt', 0];
     if (st === 'windup') return ['windup', 0];
     if (st === 'lunge') return ['lunge', 0];
@@ -308,7 +309,7 @@ export class Renderer {
   drawEnemy(e, time, world, rot = 0) {
     const g = this.g, cam = this.world.camera, b = e.body;
     const [pose, frame] = this.enemyPose(e, time);
-    const spr = enemySprite(e.type, pose, frame, e.flash > 0);
+    const spr = enemySprite(e.type, pose, frame, e.flash > 0, e.breaker);
     const feetY = e.type === 'flyer' ? b.y + 12 : b.y + b.hh;
     let sx = 1, sy = 1;
     if (e.pose) {

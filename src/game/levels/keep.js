@@ -133,7 +133,7 @@ export function buildKeep() {
           { type: 'brute', x: 1000, y: 500, patrol: [930, 1080] },
           { type: 'grunt', x: 1070, y: 440, patrol: [1048, 1094] },
         ], [
-          { type: 'grunt', drop: [988, 1022, 400] },
+          { type: 'grunt', drop: [988, 1022, 400], breaker: true },
           { type: 'grunt', drop: [988, 1022, 400] },
           { type: 'flyer', sky: [930, 1080, 300] },
         ]] },
@@ -158,7 +158,7 @@ export function buildKeep() {
         requires: ['E'], closeOnEnter: ['GF'], opens: [], final: true,
         waves: [[
           { type: 'grunt', x: 110, y: 210, patrol: [40, 160] },
-          { type: 'grunt', x: 300, y: 210, patrol: [240, 380] },
+          { type: 'grunt', x: 300, y: 210, patrol: [240, 380], breaker: true },
           { type: 'grunt', x: 360, y: 140, patrol: [338, 380] },
         ], [
           { type: 'brute', door: 'F_L' },
@@ -182,6 +182,7 @@ export function buildKeep() {
       { id: 'cage', zone: { x: 660, y: 380, w: 140, h: 120 }, kbm: 'hook a cage and yank to drop it on them', pad: 'hook a cage and yank to drop it on them' },
       { id: 'crack', zone: { x: 1000, y: 400, w: 100, h: 100 }, kbm: 'cracked stone breaks under something heavy', pad: 'cracked stone breaks under something heavy' },
       { id: 'climb', zone: { x: 900, y: 300, w: 200, h: 200 }, after: 'C', kbm: 'hold into a wall to slide   jump to kick off', pad: 'hold into a wall to slide   jump to kick off' },
+      { id: 'breaker', event: 'breaker', kbm: 'it has your chain: yank to tear it free', pad: 'it has your chain: RB to tear it free' },
       { id: 'tether', zone: { x: 408, y: 236, w: 150, h: 264 }, kbm: 'E tether   link what you hooked to something else', pad: 'LB tether   link what you hooked to something else' },
     ],
     decor: {

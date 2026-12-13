@@ -69,6 +69,7 @@ export class KeepDirector {
         en.fade = 0.4; en.alerted = true; en.state = 'hover';
       }
       en.encounter = e;
+      if (s.breaker) en.breaker = true;
       e.enemies.push(en);
     }
   }

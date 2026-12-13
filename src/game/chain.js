@@ -214,6 +214,8 @@ export class Chain {
   yank() {
     if (this.yankCD > 0) return;
     const w = this.world, hero = w.hero, hb = hero.body;
+    // yanking a Chainbreaker that's hauling on the chain tears it loose (then the yank flings it)
+    if (this.state === 'hooked' && this.a.ref && this.a.ref.breaker) this.a.ref.loseGrip();
     // yanking a hanging cage snaps its chain: it drops toward you
     if (this.state === 'hooked' && this.a.ref && this.a.ref.hang && !this.a.ref.cut) {
       const c = this.a.ref;

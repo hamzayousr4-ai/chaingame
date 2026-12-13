@@ -53,11 +53,18 @@ class Grid {
 const eye = (c) => ({ c, k: 'eye' });
 
 // ---------------- grunt ----------------
+// the Chainbreaker wears rust-red rags over the same ghoul
+const G_BREAKER = { cloak: '#5a2e34', cloakD: '#381a20', cloakL: '#7a454a', rim: '#b88a8a' };
 const G = { cloak: '#4a3a52', cloakD: '#2e2436', cloakL: '#66536f', rim: '#a490ae', hood: '#07050a', leg: '#211a27', bone: '#b8a8b0', boneD: '#7a6a74', blade: '#8f8590', bladeL: '#e8dccb', rust: '#7a4234' };
 
-function grunt(pose, frame, white) {
+function grunt(pose, frame, white, breaker) {
+  const G0 = G; const P = breaker ? { ...G, ...G_BREAKER } : G;
+  return gruntWith(P, pose, frame, white);
+  void G0;
+}
+function gruntWith(G, pose, frame, white) {
   const g = new Grid(44, 56);
-  const lean = { windup: -2, lunge: 4, recover: 1, alert: -1, stun: -2, hurt: -4 }[pose] || 0;
+  const lean = { windup: -2, lunge: 4, recover: 1, alert: -1, stun: -2, hurt: -4, tug: -5 }[pose] || 0;
   const crouch = pose === 'windup' ? 3 : pose === 'getup' ? 6 : pose === 'jump' ? -1 : 0;
   // legs (walk cycle: 4 frames)
   const ph = [0, 1, 0, -1][frame % 4];
@@ -93,6 +100,7 @@ function grunt(pose, frame, white) {
   else if (pose === 'recover') { hxp = sx + 8; hyp = sy + 10; bang = 1.2; }
   else if (pose === 'stun') { hxp = sx - 4; hyp = sy + 8; bang = 2.3; }
   else if (pose === 'hurt') { hxp = sx - 7; hyp = sy - 6; bang = -2.6; }
+  else if (pose === 'tug') { hxp = sx + 9; hyp = sy + 4; bang = 2.6; }
   else { hxp = sx + 5; hyp = sy + 11 + (frame % 2); bang = 1.45; }
   g.line(sx, sy, hxp, hyp, G.bone, 2); g.rect(hxp - 1, hyp - 1, 3, 3, G.boneD);
   const bx = hxp + Math.cos(bang) * 11, by = hyp + Math.sin(bang) * 11;
@@ -177,9 +185,9 @@ function flyer(pose, frame, white) {
   return g.finish(F.rim, white);
 }
 
-export function enemySprite(type, pose, frame, white) {
-  const key = `${type}|${pose}|${frame}|${white ? 1 : 0}`;
+export function enemySprite(type, pose, frame, white, variant) {
+  const key = `${type}|${pose}|${frame}|${white ? 1 : 0}|${variant ? 1 : 0}`;
   let s = cache.get(key);
-  if (!s) { s = type === 'grunt' ? grunt(pose, frame, white) : type === 'brute' ? brute(pose, frame, white) : flyer(pose, frame, white); cache.set(key, s); }
+  if (!s) { s = type === 'grunt' ? grunt(pose, frame, white, variant) : type === 'brute' ? brute(pose, frame, white) : flyer(pose, frame, white); cache.set(key, s); }
   return s;
 }
