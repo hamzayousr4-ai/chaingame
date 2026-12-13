@@ -1,0 +1,171 @@
+// Generated sound effects with WebAudio. No audio files.
+// Every sound is built from oscillators and filtered noise at play time, so
+// pitch and loudness can follow the physics (head speed, impact speed).
+
+let ctx = null, master = null, noiseBuf = null;
+const last = {};
+
+export function initAudio() {
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  ctx = new AC();
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 4;
+  comp.attack.value = 0.003; comp.release.value = 0.12;
+  master = ctx.createGain();
+  master.gain.value = 0.55;
+  master.connect(comp); comp.connect(ctx.destination);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
+
+function throttle(name, gap) {
+  if (!ctx) return false;
+  const t = ctx.currentTime;
+  if (last[name] && t - last[name] < gap) return false;
+  last[name] = t;
+  return true;
+}
+
+function env(g, t, a, peak, decay) {
+  g.gain.cancelScheduledValues(t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + a + decay);
+}
+
+function noise(t, dur, type, freq, q, peak, attack = 0.002, freqEnd = null) {
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  src.playbackRate.value = 0.8 + Math.random() * 0.4;
+  const f = ctx.createBiquadFilter();
+  f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+  if (freqEnd) f.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+  const g = ctx.createGain();
+  env(g, t, attack, peak, dur);
+  src.connect(f); f.connect(g); g.connect(master);
+  src.start(t, Math.random() * 0.5); src.stop(t + attack + dur + 0.05);
+}
+
+function tone(t, type, f0, f1, dur, peak, attack = 0.002) {
+  const o = ctx.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(f1, 20), t + dur);
+  const g = ctx.createGain();
+  env(g, t, attack, peak, dur);
+  o.connect(g); g.connect(master);
+  o.start(t); o.stop(t + attack + dur + 0.05);
+}
+
+export const sfx = {
+  // Chain whoosh: pitch rises with head speed.
+  whoosh(speed) {
+    if (!throttle('whoosh', 0.11)) return;
+    const t = ctx.currentTime;
+    const k = Math.min(1, speed / 900);
+    noise(t, 0.16 + 0.08 * k, 'bandpass', 500 + 1400 * k, 1.4, 0.12 + 0.22 * k, 0.03, 1800 + 2200 * k);
+  },
+  clink(vol = 0.5) {
+    if (!throttle('clink', 0.045)) return;
+    const t = ctx.currentTime;
+    const f = 2100 + Math.random() * 900;
+    tone(t, 'sine', f, f * 0.98, 0.09, 0.08 * vol);
+    tone(t, 'sine', f * 1.63, f * 1.6, 0.06, 0.05 * vol);
+    noise(t, 0.03, 'highpass', 5000, 0.7, 0.05 * vol);
+  },
+  hook() {
+    const t = ctx.currentTime;
+    tone(t, 'triangle', 900, 620, 0.08, 0.18);
+    tone(t, 'sine', 2600, 2500, 0.12, 0.08);
+    noise(t, 0.05, 'bandpass', 3000, 2, 0.12);
+  },
+  taut(strength) {
+    if (!throttle('taut', 0.12)) return;
+    const t = ctx.currentTime;
+    const k = Math.min(1, strength / 600);
+    tone(t, 'sine', 150, 70, 0.12, 0.25 * k + 0.08);
+    noise(t, 0.04, 'bandpass', 2400, 3, 0.15 * k + 0.05);
+    tone(t, 'square', 1800, 1700, 0.03, 0.03 * k);
+  },
+  slice(power) {
+    const t = ctx.currentTime;
+    const k = Math.min(1, power / 60);
+    noise(t, 0.09 + 0.06 * k, 'highpass', 2500, 0.8, 0.25 + 0.2 * k, 0.001, 900);
+    tone(t, 'sawtooth', 700 + 300 * k, 120, 0.12, 0.12 * k + 0.05);
+    tone(t, 'sine', 90, 45, 0.14, 0.3 * k);
+  },
+  thud(impact) {
+    if (!throttle('thud', 0.04)) return;
+    const t = ctx.currentTime;
+    const k = Math.min(1, impact / 700);
+    tone(t, 'sine', 110 + 40 * k, 38, 0.18 + 0.1 * k, 0.25 + 0.4 * k);
+    noise(t, 0.12, 'lowpass', 900, 0.8, 0.2 + 0.3 * k);
+  },
+  yank(good) {
+    const t = ctx.currentTime;
+    noise(t, 0.05, 'highpass', 3500, 1, 0.35);
+    tone(t, 'square', 240, 90, 0.07, 0.12);
+    if (good) {
+      tone(t + 0.02, 'triangle', 1320, 1320, 0.25, 0.14);
+      tone(t + 0.02, 'triangle', 1980, 1980, 0.3, 0.08);
+    }
+  },
+  spike() {
+    const t = ctx.currentTime;
+    noise(t, 0.18, 'bandpass', 1600, 1.2, 0.35);
+    tone(t, 'square', 320, 60, 0.18, 0.12);
+  },
+  hurt() {
+    const t = ctx.currentTime;
+    tone(t, 'square', 420, 110, 0.22, 0.16);
+    noise(t, 0.12, 'lowpass', 1200, 1, 0.2);
+  },
+  enemyDie(big) {
+    const t = ctx.currentTime;
+    noise(t, big ? 0.4 : 0.2, 'lowpass', big ? 700 : 1400, 0.9, 0.35, 0.002, 120);
+    tone(t, 'sawtooth', big ? 160 : 260, 40, big ? 0.4 : 0.2, 0.14);
+  },
+  charge() {
+    const t = ctx.currentTime;
+    tone(t, 'sawtooth', 70, 110, 0.6, 0.12, 0.2);
+    noise(t, 0.5, 'lowpass', 300, 1, 0.12, 0.2);
+  },
+  screech() {
+    const t = ctx.currentTime;
+    tone(t, 'sawtooth', 1100, 1500, 0.25, 0.05, 0.05);
+  },
+  jump() {
+    if (!throttle('jump', 0.08)) return;
+    const t = ctx.currentTime;
+    noise(t, 0.06, 'bandpass', 900, 1, 0.06);
+  },
+  land(v) {
+    if (!throttle('land', 0.08)) return;
+    const t = ctx.currentTime;
+    noise(t, 0.06, 'lowpass', 600, 0.8, Math.min(0.2, v / 3000));
+  },
+  waveStart() {
+    const t = ctx.currentTime;
+    tone(t, 'sawtooth', 110, 110, 0.5, 0.12, 0.05);
+    tone(t + 0.25, 'sawtooth', 165, 165, 0.7, 0.12, 0.05);
+    noise(t, 0.6, 'lowpass', 400, 1, 0.08, 0.1);
+  },
+  clear() {
+    const t = ctx.currentTime;
+    [523, 659, 784, 1046].forEach((f, i) => tone(t + i * 0.09, 'triangle', f, f, 0.35, 0.12));
+  },
+  tether() {
+    const t = ctx.currentTime;
+    tone(t, 'triangle', 500, 1400, 0.12, 0.1);
+    noise(t, 0.08, 'bandpass', 2600, 2, 0.12);
+  },
+};
+
+// Wrap every sfx so calls before the context exists are silent no-ops.
+for (const k of Object.keys(sfx)) {
+  const f = sfx[k];
+  sfx[k] = (...args) => { if (ctx && ctx.state === 'running') { try { f(...args); } catch (e) { /* ignore */ } } };
+}

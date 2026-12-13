@@ -1,0 +1,58 @@
+// Every number that shapes the feel lives here.
+// The tuning panel (T) edits these live and saves them to localStorage.
+
+export const DEFAULTS = {
+  // --- exposed in the tuning panel ---
+  chainLength: 150,     // px, max reach of the chain
+  chainWeight: 0.8,     // mass of the scythe head (hero is 3)
+  swingForce: 900,      // px/s^2 tangential push while swinging / whirling the head
+  yankStrength: 520,    // px/s closing speed added by a yank
+  gravity: 900,         // px/s^2
+  hitStop: 1.0,         // multiplier on all hit-stop durations
+  reelSpeed: 260,       // px/s rope shortening on reel
+  sliceThreshold: 180,  // px/s relative speed below which the scythe does no damage
+  aimAssist: 0.6,       // 0..1 controller aim pull toward hookables
+
+  // --- internal (not on the panel yet) ---
+  launchSpeed: 720,
+  retractSpeed: 950,
+  stowLength: 26,
+  heroMass: 3,
+  heroRun: 140,
+  heroAccelGround: 1500,
+  heroAccelAir: 800,
+  heroFriction: 1700,
+  heroJump: 360,
+  heroHP: 5,
+  sliceDamage: 0.12,      // damage per px/s above slice threshold
+  impactThreshold: 220,   // px/s wall/ground impact before flung bodies take damage
+  impactDamage: 0.35,
+  bodyHitThreshold: 200,  // px/s relative speed for body-vs-body damage
+  bodyHitDamage: 0.3,
+  whiplashThreshold: 280, // px/s velocity removed by a tethered/anchored chain snap
+  whiplashDamage: 0.5,
+  diveSpeed: 330,
+  tetherTighten: 0.55,
+  tetherTime: 5,
+  yankCooldown: 0.35,
+};
+
+const KEY = 'chaingame.tuning.v1';
+
+export const CFG = { ...DEFAULTS };
+
+export function loadTuning() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+    for (const k of Object.keys(saved)) if (k in DEFAULTS) CFG[k] = saved[k];
+  } catch (e) { /* storage unavailable: use defaults */ }
+}
+
+export function saveTuning() {
+  try { localStorage.setItem(KEY, JSON.stringify(CFG)); } catch (e) { /* ignore */ }
+}
+
+export function resetTuning() {
+  Object.assign(CFG, DEFAULTS);
+  saveTuning();
+}

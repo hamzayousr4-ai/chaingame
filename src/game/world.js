@@ -1,0 +1,293 @@
+// The world owns every entity and runs one fixed physics step.
+// Combat rules live here: damage = impact speed, spikes, dives, enemy attacks.
+import { CFG } from './config.js';
+import { buildArena } from './arena.js';
+import { Body } from '../physics/body.js';
+import { moveBody, overlapBox, raycast, segBox, segCircle, pointInBoxes } from '../physics/collide.js';
+import { Hero } from './hero.js';
+import { Chain } from './chain.js';
+import { Enemy } from './enemies.js';
+import { Waves } from './waves.js';
+import { Camera, HitStop, Particles } from '../core/fx.js';
+import { approach, clamp, sign } from '../core/math.js';
+import { sfx } from '../core/audio.js';
+
+class Crate {
+  constructor(x, y) {
+    this.kind = 'crate';
+    this.body = new Body(x, y, 16, 16, 3);
+    this.selfBox = { x: 0, y: 0, w: 16, h: 16, mat: 'crate' };
+    this.body.selfBox = this.selfBox;
+    this.hooked = 0;
+    this.flung = false;
+    this.dead = false;
+    this.syncBox();
+  }
+  syncBox() { this.selfBox.x = this.body.x - 8; this.selfBox.y = this.body.y - 8; }
+}
+
+const NO_INPUT = { held: {}, pressed: {}, moveX: 0, device: 'kbm', aimStick: { active: false }, mouse: { x: 0, y: 0 } };
+
+export class World {
+  constructor() {
+    this.camera = new Camera();
+    this.hitstop = new HitStop();
+    this.particles = new Particles();
+    this.reset();
+  }
+
+  reset() {
+    const a = buildArena();
+    this.arena = a;
+    this.staticSolids = a.solids;
+    this.wrapSolids = a.solids.filter((s) => s.mat !== 'bound');
+    // solids grown by the chain end's half-size, so the aim tick only shows when a throw really clears
+    this.aimSolids = a.solids.map((s) => ({ x: s.x - 2, y: s.y - 2, w: s.w + 4, h: s.h + 4 }));
+    this.rings = a.rings.map((r) => ({ ...r, kind: 'ring' }));
+    this.spikes = a.spikes;
+    this.crates = a.crateSpots.map((p) => new Crate(p.x, p.y));
+    this.enemies = [];
+    this.hero = new Hero(this, 300, 200);
+    this.chain = new Chain(this);
+    this.chain.reset();
+    this.particles.list = [];
+    this.waves = new Waves(this);
+    this.state = 'play';
+    this.time = 0;
+    this.kills = 0;
+    this.markers = [];
+    this.events = [];
+    this.debug = this.debug || false;
+    this.banner = null;
+  }
+
+  solidsFor() { return this.staticSolids; }
+
+  hookables() {
+    const out = [];
+    for (const r of this.rings) out.push({ x: r.x, y: r.y, ref: r });
+    for (const c of this.crates) out.push({ x: c.body.x, y: c.body.y, ref: c });
+    for (const e of this.enemies) if (!e.dead) out.push({ x: e.body.x, y: e.body.y, ref: e });
+    return out;
+  }
+
+  // What would the chain hit along the current aim? (for the short aim tick)
+  aimTarget() {
+    const h = this.hero.hand(), a = this.hero.aim, L = CFG.chainLength;
+    const x1 = h.x + a.x * L, y1 = h.y + a.y * L;
+    const wall = raycast(h.x, h.y, x1, y1, this.aimSolids);
+    let tMax = wall ? wall.t : 1, best = null;
+    for (const r of this.rings) {
+      const t = segCircle(h.x, h.y, x1, y1, r.x, r.y, r.r + 3);
+      if (t >= 0 && t <= tMax) { tMax = t; best = r; }
+    }
+    for (const c of [...this.crates, ...this.enemies]) {
+      if (c.dead) continue;
+      const t = segBox(h.x, h.y, x1, y1, c.body.box());
+      if (t >= 0 && t <= tMax) { tMax = t; best = c; }
+    }
+    return best ? { ref: best, x: h.x + (x1 - h.x) * tMax, y: h.y + (y1 - h.y) * tMax } : null;
+  }
+
+  spawnEnemy(type, x, y) {
+    const e = new Enemy(this, type, x, y);
+    this.enemies.push(e);
+    return e;
+  }
+
+  step(dt, input) {
+    const inp = this.hero.dead ? NO_INPUT : input;
+    if (this.state === 'play') this.time += dt;
+
+    // 1. intent and forces
+    this.hero.update(dt, inp);
+    this.chain.control(dt, inp, this.hero.aim);
+    for (const e of this.enemies) e.update(dt);
+    for (const c of this.crates) {
+      c.body.vy += CFG.gravity * dt;
+      if (c.body.onGround) c.body.vx = approach(c.body.vx, 0, 500 * dt);
+    }
+
+    // 2. move with collision
+    this.hero.move(dt);
+    for (const e of this.enemies) {
+      const b = e.body, vx = b.vx, vy = b.vy;
+      const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, e.flung ? 0.3 : 0);
+      b.onGround = r.hitY > 0;
+      this.handleImpact(e, r, vx, vy);
+    }
+    for (const c of this.crates) {
+      const b = c.body, vy = b.vy;
+      const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, 0.15);
+      b.onGround = r.hitY > 0;
+      if (r.hitY > 0 && vy > 200) { sfx.thud(vy * 0.6); this.particles.dust(b.x, b.y + 8, 4); }
+      if (c.flung && b.speed() < 60) c.flung = false;
+      c.syncBox();
+    }
+    this.chain.integrate(dt);
+
+    // 3. chain constraint, wrapping, scythe contacts
+    this.chain.solve(dt);
+
+    // 4. contacts between bodies, hero, spikes
+    this.bodyPairs(dt);
+    this.heroContacts();
+    this.spikeCheck();
+
+    // 5. visuals, waves, cleanup
+    this.chain.updateLinks(dt);
+    this.hero.updateScarf(dt);
+    this.waves.update(dt);
+    for (const m of this.markers) m.t -= dt;
+    this.markers = this.markers.filter((m) => m.t > 0);
+    for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].dead) this.enemies.splice(i, 1);
+  }
+
+  handleImpact(e, r, vx, vy) {
+    if (!r.hitX && !r.hitY) return;
+    e.onImpact(r, vx);
+    const vin = Math.max(r.hitX ? Math.abs(vx) : 0, r.hitY ? Math.abs(vy) : 0);
+    if (e.flung && vin > CFG.impactThreshold) {
+      const dmg = (vin - CFG.impactThreshold) * CFG.impactDamage;
+      const nx = r.hitX ? -r.hitX : 0, ny = r.hitY ? -r.hitY : 0;
+      const px = e.body.x - nx * e.body.hw, py = e.body.y - ny * e.body.hh;
+      this.particles.dust(px, py, 6, 60);
+      this.damage(e, dmg, px, py, nx, ny, 'impact');
+    }
+  }
+
+  damage(e, dmg, x, y, dx, dy, kind) {
+    if (e.dead || dmg < 0.5) return;
+    e.hp -= dmg;
+    e.flash = 0.1;
+    this.events.push({ t: this.time, type: e.type, kind, dmg: Math.round(dmg), hp: Math.round(e.hp) });
+    if (this.events.length > 50) this.events.shift();
+    this.hitstop.add(clamp(0.03 + dmg * 0.0014, 0.03, 0.13) * CFG.hitStop);
+    this.camera.shake(Math.min(0.55, 0.08 + dmg / 140));
+    this.particles.sparks(x, y, dx, dy, Math.min(22, 5 + Math.floor(dmg / 4)), 160 + dmg * 3);
+    if (dmg > 12) this.particles.debris(x, y, e.colors, Math.min(10, Math.floor(dmg / 6)), 120);
+    this.particles.ring(x, y);
+    if (kind === 'slice') sfx.slice(dmg);
+    else if (kind === 'spike') sfx.spike();
+    else sfx.thud(220 + dmg * 6);
+    if (this.debug) this.markers.push({ kind: 'dmg', x, y: y - 6, v: Math.round(dmg), t: 0.8 });
+    if (e.hp <= 0) this.kill(e);
+  }
+
+  kill(e) {
+    if (e.dead) return;
+    e.dead = true;
+    const b = e.body;
+    this.particles.debris(b.x, b.y, e.colors, e.type === 'brute' ? 26 : 12, e.type === 'brute' ? 220 : 170);
+    this.particles.sparks(b.x, b.y, 0, -1, 10, 200);
+    this.camera.shake(e.type === 'brute' ? 0.6 : 0.25);
+    this.hitstop.add((e.type === 'brute' ? 0.12 : 0.05) * CFG.hitStop);
+    sfx.enemyDie(e.type === 'brute');
+    this.kills++;
+    this.chain.onEntityRemoved(e);
+  }
+
+  whiplash(ent, dv) {
+    if (!ent || ent.kind === 'crate' || ent.dead || ent.hitCD > 0) return;
+    ent.hitCD = 0.2;
+    ent.flung = true;
+    ent.stun = Math.max(ent.stun, 1.0);
+    const dmg = (dv - CFG.whiplashThreshold) * CFG.whiplashDamage;
+    this.damage(ent, dmg, ent.body.x, ent.body.y, 0, -1, 'whip');
+    sfx.taut(dv);
+  }
+
+  bodyPairs() {
+    const list = [];
+    for (const e of this.enemies) if (!e.dead) list.push(e);
+    for (const c of this.crates) list.push(c);
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const A = list[i], B = list[j];
+        const fly = A.type === 'flyer' || B.type === 'flyer';
+        if (fly && !A.flung && !B.flung) continue;
+        const a = A.body, b = B.body;
+        const ox = Math.min(a.x + a.hw, b.x + b.hw) - Math.max(a.x - a.hw, b.x - b.hw);
+        const oy = Math.min(a.y + a.hh, b.y + b.hh) - Math.max(a.y - a.hh, b.y - b.hh);
+        if (ox <= 0 || oy <= 0) continue;
+        let nx = 0, ny = 0, pen;
+        if (ox < oy) { nx = b.x > a.x ? 1 : -1; pen = ox; } else { ny = b.y > a.y ? 1 : -1; pen = oy; }
+        const W = a.invMass + b.invMass;
+        if (W <= 0) continue;
+        // positional separation, respecting walls
+        moveBody(a, -nx * pen * a.invMass / W, -ny * pen * a.invMass / W, this.staticSolids);
+        moveBody(b, nx * pen * b.invMass / W, ny * pen * b.invMass / W, this.staticSolids);
+        if (A.syncBox) A.syncBox();
+        if (B.syncBox) B.syncBox();
+        const vrel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (vrel >= 0) continue;
+        const hard = (A.flung || B.flung) && -vrel > CFG.bodyHitThreshold;
+        const e = hard ? 0.35 : 0;
+        const jimp = -(1 + e) * vrel / W;
+        a.vx -= jimp * a.invMass * nx; a.vy -= jimp * a.invMass * ny;
+        b.vx += jimp * b.invMass * nx; b.vy += jimp * b.invMass * ny;
+        if (hard) {
+          const hit = -vrel - CFG.bodyHitThreshold;
+          const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+          if (jimp * a.invMass > 120) { A.flung = true; if (A.kind !== 'crate') A.stun = Math.max(A.stun, 0.4); }
+          if (jimp * b.invMass > 120) { B.flung = true; if (B.kind !== 'crate') B.stun = Math.max(B.stun, 0.4); }
+          if (A.kind !== 'crate') this.damage(A, hit * CFG.bodyHitDamage * clamp(b.mass / a.mass, 0.3, 2), cx, cy, -nx, -ny, 'body');
+          if (B.kind !== 'crate') this.damage(B, hit * CFG.bodyHitDamage * clamp(a.mass / b.mass, 0.3, 2), cx, cy, nx, ny, 'body');
+          if (A.kind === 'crate' && B.kind === 'crate') sfx.thud(-vrel);
+        }
+      }
+    }
+  }
+
+  heroContacts() {
+    const hero = this.hero, hb = hero.body;
+    if (hero.dead) return;
+    const hbox = hb.box();
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      if (!overlapBox(hbox, e.body.box())) continue;
+      const sp = hb.speed();
+      // Dive attack: arrive fast from a swing, yank or fall.
+      if (!hb.onGround && sp > CFG.diveSpeed && hero.diveCD <= 0 && e.hitCD <= 0) {
+        const dmg = (sp - CFG.diveSpeed) * 0.3 + 8;
+        const k = hb.mass / (hb.mass + e.body.mass);
+        e.body.vx += hb.vx * k * 0.9; e.body.vy += hb.vy * k * 0.5 - 80 * e.body.invMass;
+        e.flung = true; e.stun = Math.max(e.stun, 0.5);
+        e.hitCD = 0.25; hero.diveCD = 0.25; hero.inv = Math.max(hero.inv, 0.3);
+        hb.vy = -260; hb.vx *= 0.4;
+        this.damage(e, dmg, (hb.x + e.body.x) / 2, (hb.y + e.body.y) / 2, sign(hb.vx) || 1, 0.3, 'dive');
+        continue;
+      }
+      if (e.attackActive && e.stun <= 0 && !e.flung) {
+        const dir = sign(hb.x - e.body.x) || 1;
+        hero.hurt(e.attackDamage(), dir);
+        if (e.type === 'flyer') { e.state = 'hover'; e.cd = 2.5; e.body.vy = -150; }
+      }
+    }
+  }
+
+  spikeCheck() {
+    const s = this.spikes;
+    for (const e of this.enemies) {
+      if (e.dead || e.spikeCD > 0 || !overlapBox(e.body.box(), s)) continue;
+      if (e.type === 'brute') {
+        e.spikeCD = 0.8; e.stun = 1.2; e.flung = true;
+        e.body.vy = -430; e.body.vx = (e.body.x < s.x + s.w / 2 ? -1 : 1) * 80;
+        this.damage(e, 70, e.body.x, s.y, 0, -1, 'spike');
+      } else this.damage(e, 999, e.body.x, s.y, 0, -1, 'spike');
+      this.particles.debris(e.body.x, s.y, ['#a8323a', '#6e2a2e'], 8, 160);
+    }
+    const hb = this.hero.body;
+    if (!this.hero.dead && overlapBox(hb.box(), s)) {
+      this.hero.hurt(1, hb.x < s.x + s.w / 2 ? -1 : 1);
+      hb.vy = -470;
+    }
+  }
+
+  onHeroDeath() {
+    this.state = 'dead';
+    this.chain.retract();
+  }
+
+  solidAt(x, y) { return !!pointInBoxes(x, y, this.staticSolids); }
+}

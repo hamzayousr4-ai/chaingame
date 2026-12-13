@@ -1,0 +1,87 @@
+# CHAINGAME — Combat Prototype Design (v0.2)
+
+**Pitch.** Side-on pixel-art wave survival. The hero has one weapon: a heavy chain with a scythe head. You don't press "attack". You hook things, and physics does the damage. Easy to operate, hard to master.
+**Goal of this prototype.** Find out whether swinging the scythe and flinging enemies feels amazing with placeholder art. If it doesn't, we fix that before adding anything else.
+
+## 1. Combat rules
+| Rule | How it works in code |
+|---|---|
+| **One chain button, context-sensitive** | Launch the head toward your aim. What it hits decides what happens: **enemy** → connect (tension depends on weight), **iron ring** → anchor and swing, **wooden object** → pull or reposition, **bare stone** → bounce off and slide back. |
+| **Damage = impact speed** | Scythe head vs enemy: damage scales with relative speed above a *slice threshold* (~180 px/s), so slow drags do 0. Enemies slammed into walls, ground, crates or each other take damage from their own impact speed. Spikes kill grunts and flyers instantly and do heavy damage to brutes. |
+| **Weight decides who moves** | Every body has a mass. Chain tension is resolved by inverse mass: light enemies fly to you, heavy ones drag you to them, anchors (infinite mass) make you swing. |
+| **Yank** | A sharp impulse down the chain, split by mass. Timing a yank at the peak of a swing (the speed is along the chain) adds a launch bonus. Short cooldown (~0.35 s). |
+| **Tether (signature move)** | While hooked to A, press Tether and aim: your end of the chain flies off and pins to B. A and B are now linked by a free chain and you're unarmed until you recall (or it breaks after ~4 s / when stretched too far). Examples: tie a charging brute to the pillar so its own momentum slams it down; tie a flyer to a crate; tie two grunts together and let them clothesline each other. |
+| **Traversal serves combat** | Swinging is for escaping, repositioning and dive attacks: releasing at speed carries your momentum, and landing on an enemy from a swing hurts it. No puzzles. |
+| **Readability** | Visual language only. Iron rings = hookable anchors, wood grain = movable, red-tinged rows = spikes. Aim hint: a short dotted line (~40 px) plus a small tick when the line would hit something hookable. No glow. |
+
+## 2. Hero
+Run with acceleration and friction, coyote time, a jump buffer and variable-height jumps. 5 HP with short invulnerability after a hit, plus knockback. The chain is ~22 Verlet segments (max length is tunable). The hero is the base particle, so a taut chain really constrains the hero.
+**Chain states:** `stowed → flying → hooked(target) → retracting`, plus `tethered`.
+**Verbs:** launch, hold (stay hooked), release (let go; the chain goes slack and auto-retracts), reel/recall (pull in; with nothing hooked it snaps the chain home), yank, tether.
+
+**Look (placeholder):** based on `art/reference/hero-idle.png`, the canonical idle pose. Spiky white hair with a stray strand on top, black face mask, cream scarf and shoulder mantle, dark tunic with a maroon sash and round buckles, fingerless gloves, baggy dark trousers, strapped boots. The chain hangs from his leading hand and pools on the ground. No cape in idle. The cape and sprite sheet in `art/reference/` are concepts only. The scythe head is not in the reference art yet.
+
+## 3. Arena (one room, 480×270 internal pixels, scaled up in whole steps)
+Ground floor, two floating ledges (left-high, right-low), a central stone pillar with an **iron ring** near the top, a solid wall on the right, a **spike pit** in the floor to the left of centre, and **2 wooden crates** (added so the movable-object and slam rules have something to act on). Enemies spawn from the screen edges and the top.
+
+## 4. Enemies
+| Enemy | Mass | HP | Behaviour | Intended counter |
+|---|---|---|---|---|
+| **Grunt** | 1 | 30 | Walks up, short windup, then a lunge swipe. Comes in groups. | Hook and yank it into you, slice it, or fling it into the pit or a wall. A thrown grunt hurts whatever it hits. |
+| **Brute** | 7 | 160 | Slow. Telegraphed charge (windup ~0.8 s) that stuns it if it hits a wall. Scythe hits under high speed barely scratch it. | Hooking it drags *you* in, so use that for dive attacks. Better: tether it to the pillar or a crate mid-charge, or bait it into the wall or pit. |
+| **Flyer** | 0.6 | 20 | Hovers out of reach, then dives at you along a telegraphed line. | Hook it and yank it into the ground or spikes, or tether it to a grunt. |
+
+## 5. Waves (3 s breather between waves)
+1. 4 grunts (teaches hook and yank)
+2. 6 grunts + 2 flyers
+3. 1 brute + 4 grunts (teaches tether and walls)
+4. 1 brute + 3 flyers + 5 grunts
+5. 2 brutes + 3 flyers + 8 grunts, staggered spawns
+
+After wave 5: a "Cleared" screen with time and hits taken. R restarts.
+
+## 6. Game feel
+Hit-stop scaled by impact (30–120 ms). Trauma-based screen shake. Knockback along the impact normal. Pixel spark particles plus a brief flash on the hit enemy. Chain links clink when slack and go taut with a snap. All sound is generated live with WebAudio: whoosh (pitch follows head speed), clink, taut snap, slice, thud (scaled by impact), yank crack, spike hit, hurt, wave start and clear.
+
+## 7. Controls
+| Action | Keyboard + mouse | Controller |
+|---|---|---|
+| Move | A / D | Left stick |
+| Jump | W / Space | A |
+| Aim | Mouse | Right stick (falls back to left stick), with light aim assist: ~12° cone toward hookables |
+| Launch / hold (release = let go) | Left mouse | RT |
+| Reel / recall | Right mouse | LT |
+| Yank | Shift | RB |
+| Tether *(not in your mapping; my proposal)* | E | LB |
+| Tuning panel / restart | T / R | Select / Start |
+
+## 8. Tuning panel (T, hidden by default)
+Sliders: chain length, chain weight, swing force (air control while hooked), yank strength, gravity and hit-stop scale. Also on the panel: reel speed, slice threshold and aim assist strength. Values are saved to `localStorage`, and a "copy values" button lets you paste a tune back to me.
+
+## 9. Tech choice
+**Plain JavaScript (ES modules) + Canvas 2D, no engine, no build step.** It's the right call here because the whole game *is* the chain physics, and we need direct control over it. Box2D-style engines (Matter.js, Planck) make ropes springy and hard to tune, and they don't do "mass decides who moves" or tethers out of the box.
+- **Physics:** fixed 120 Hz step. Verlet particles for the chain with 10–12 constraint iterations. Swept circle-vs-box collision so the chain wraps around the pillar and ledge corners. Characters are boxes with velocities, joined to the chain by mass-weighted distance constraints.
+- **Rendering:** low-res offscreen canvas (480×270) blown up with nearest-neighbour scaling for crisp pixels, plus a camera with shake.
+- **Input:** keyboard, mouse and the Gamepad API (standard mapping).
+- **Files:** `index.html`, `src/main.js`, and `src/core/` (loop, input, audio, camera, particles, math), `src/physics/` (verlet, collide), `src/game/` (hero, chain, enemies, arena, waves, combat), `src/ui/` (hud, tuning).
+- **Hosting:** GitHub Pages from this repo (free) plus a private Claude artifact link for quick sharing.
+
+## 10. Known risks (to watch in playtest)
+- Fast chains can tunnel through thin geometry or jitter while wrapped. Mitigation: more sub-steps and thicker collision; this is the first thing to check.
+- Mass-weighted tension can feel floaty if gravity and chain weight are off. That's why the tuning panel exists.
+- Tether needs a 6th button. If it feels clumsy, the alternative is "double-tap launch while hooked".
+- There are no touch controls, so it won't be playable on iPhone in this version.
+
+## 11. Build log (v0.2, first playable, Dec 2026)
+Changes made while building, after physics testing showed problems with the v0.1 rules:
+- **Throw hooks, swing slices.** A thrown head flies at 720 px/s, so under the v0.1 rule every throw sliced grunts dead and "hook an enemy" never happened. Now the first straight throw *bites and connects* (5 stab damage). Slicing only applies once the chain is swinging, whipped by a yank or returning (returning slices do half damage).
+- **Whirl control.** Holding launch with nothing hooked, the head follows your aim: it matches how fast you sweep the aim (a flick is a whip) and springs toward where you point. The chain gathers slack when the head comes in and pays back out when it pulls taut. Planted feet resist being dragged by the spin; in the air it pulls you.
+- **Tether = leash or winch.** Tethered to an anchor (the ring) the chain only takes up slack, so a charging brute snaps it and takes damage. Tethered between two movable things it winches them together (tuning slider "tether winch"). Snap damage counts only speed *away* from the anchor that the chain kills, not the chain's own pull.
+- **The ring sits on an iron post** above the pillar. Flush on top, almost every throw from the ground hit the stone first.
+- **Aim tick is honest.** It's tested against walls grown by the chain end's size, and in tether mode it shows a red x when the far end can't reach.
+- **Heavy drag.** A taut chain to anything heavier than you cuts your ground grip to 15%, so brutes really drag you.
+- **Rope model.** A mass-weighted length constraint that wraps around static corners (pivots). It moves the bodies and transfers momentum. ~24 Verlet links pinned along it are what you see. They sag and drape when slack and snap onto the rope line when taut.
+
+**Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `render/` (placeholder art), `ui/ui.js` (HUD + tuning panel). Debug view: G.
+
+**Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).
