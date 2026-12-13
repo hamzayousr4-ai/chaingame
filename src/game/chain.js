@@ -108,6 +108,7 @@ export class Chain {
 
   // The chain has to come most of the way home before it can be thrown again.
   canRelaunch() {
+    if ((this.sinceLaunch ?? 99) < CFG.throwCooldown) return false;
     if (this.state === 'stowed') return true;
     return this.state === 'retract' && this.len <= Math.max(CFG.stowLength + 6, CFG.chainLength * CFG.relaunchAt);
   }
@@ -126,6 +127,8 @@ export class Chain {
     this.b = { kind: 'hero', body: hb };
     this.pivots = [];
     this.state = 'out';
+    this.sinceLaunch = 0;
+    this.outTime = 0;
     this.flight = true;   // first straight throw: hooks what it hits instead of slicing
     this.age = 0;
     this.len = 4;
@@ -313,6 +316,8 @@ export class Chain {
   control(dt, input, aim) {
     this.yankCD = Math.max(0, this.yankCD - dt);
     this.age += dt;
+    this.sinceLaunch = (this.sinceLaunch ?? 99) + dt;
+    if (this.state === 'out' || this.state === 'hooked') this.outTime = (this.outTime || 0) + dt;
     const st = this.state;
     const held = input.held;
 
@@ -556,10 +561,16 @@ export class Chain {
         if (st === 'out' && this.flight) {
           // thrown straight: bite in and connect, with a small stab
           e.sliceCD = 0.12;
-          w.damage(e, 5, h.x, h.y, rvx / (rel || 1), rvy / (rel || 1), 'stab');
+          // a stab only hurts once per enemy per stabCooldown: re-hooking still connects
+          if (w.time - (e.lastStab ?? -99) >= CFG.stabCooldown) {
+            e.lastStab = w.time;
+            w.damage(e, 5, h.x, h.y, rvx / (rel || 1), rvy / (rel || 1), 'stab');
+          }
           if (!e.dead) { this.hook(e); return; }
           continue;
         }
+        // a quick tap's return trip doesn't slice: the chain must have been out a moment
+        if (st === 'retract' && (this.outTime || 0) < 0.3) continue;
         if (rel > CFG.sliceThreshold) {
           const d = norm(rvx, rvy);
           const mul = st === 'retract' ? 0.5 : 1;

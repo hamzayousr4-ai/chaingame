@@ -17,7 +17,9 @@ export const DEFAULTS = {
   launchSpeed: 720,
   retractSpeed: 950,
   stowLength: 26,
-  relaunchAt: 0.25,     // chain must come back to this fraction of max length before it can be thrown again
+  relaunchAt: 0.25,
+  throwCooldown: 0.5,   // s between throws, so mashing can't machine-gun stabs
+  stabCooldown: 1.2,    // s before the same enemy can be stab-damaged again     // chain must come back to this fraction of max length before it can be thrown again
   heroMass: 3,
   heroRun: 140,
   heroAccelGround: 1500,

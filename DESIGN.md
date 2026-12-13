@@ -90,6 +90,9 @@ Changes made while building, after physics testing showed problems with the v0.1
 - **Heavy drag.** A taut chain to anything heavier than you cuts your ground grip to 15%, so brutes really drag you.
 - **Rope model.** A mass-weighted length constraint that wraps around static corners (pivots). It moves the bodies and transfers momentum. ~24 Verlet links pinned along it are what you see. They sag and drape when slack and snap onto the rope line when taut.
 
+- **No spam.** Throws have a 0.5 s cooldown and the chain must be ~75% home before re-throwing. A stab damages the same enemy at most once per 1.2 s, and a quick tap's return trip doesn't slice. Mashing went from 75 to 10 damage per 2 s; damage should come from physics (flings, slams, swings), not clicking.
+- **Chain:** 150 px, head mass 1.05 (playtest: slightly heavier felt better).
+
 **Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `render/` (placeholder art), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).
