@@ -5,7 +5,7 @@ import { Renderer } from './render/render.js';
 import { Input } from './core/input.js';
 import { UI } from './ui/ui.js';
 import { initAudio } from './core/audio.js';
-import { loadTuning } from './game/config.js';
+import { loadTuning, CFG } from './game/config.js';
 
 loadTuning();
 
@@ -94,5 +94,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // handy for testing from the console
-window.__game = { world, input, CFG: null, paused: false, step: (n = 1) => { for (let i = 0; i < n; i++) { world.step(DT, input); input.consume(); } } };
-import('./game/config.js').then((m) => { window.__game.CFG = m.CFG; });
+window.__game = { world, input, CFG, paused: false, step: (n = 1) => { for (let i = 0; i < n; i++) { world.step(DT, input); input.consume(); } } };
