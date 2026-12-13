@@ -1,4 +1,4 @@
-# CHAINGAME — Combat Prototype Design (v0.2)
+# THE KEEPER (chaingame) — Design (v0.5)
 
 **Pitch.** Side-on pixel-art wave survival. The hero has one weapon: a heavy chain with a scythe head. You don't press "attack". You hook things, and physics does the damage. Easy to operate, hard to master.
 **Goal of this prototype.** Find out whether swinging the scythe and flinging enemies feels amazing with placeholder art. If it doesn't, we fix that before adding anything else.
@@ -111,6 +111,13 @@ Changes made while building, after physics testing showed problems with the v0.1
 - **Jump arc:** fall gravity ×1.22, apex float ×0.55 while jump is held. Neither applies while on the chain, so swings stay physically true.
 - **Arena:** a visible left wall replaces the invisible bound, so both sides can be wall-jumped. The left ledge moved 4 px right, and the left spawn is at x 26.
 
-**Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `render/` (placeholder art), `ui/ui.js` (HUD + tuning panel). Debug view: G.
+### v0.5: a proper game, "The Moonlit Keep"
+- **Arena redesigned around the chain:** two towers whose inner faces are wall-jump walls, each with a balcony (y 152) and an overhanging beam (y 38–50). Three iron rings hang in a swing network: left (128,100) under the left beam, centre (240,96) from a broken aqueduct span, right (352,100). Each can be hooked from about 13 floor positions, and their swings cross the room. The spike pit (x 216–264) sits under the centre ring. Crates: one on the floor (x 160), one on the right balcony. Enemies step out of four tower doorways (floor and balcony on each side). Red eyes glow in a doorway 0.7 s before an enemy steps out. Flyers come from the sky.
+- **Endless waves:** each wave has a budget of 3 + 1.7n (Surge +5), spent on grunts (1), flyers (1.6, from wave 2) and brutes (4.5, from wave 3). Themes: "From above" every 4th wave, "Surge" every 5th, "Iron" every 7th. Enemies arrive in groups with gaps that shrink as waves rise. Clearing a wave heals 1 heart, followed by a 4 s breather. After wave 6, enemy HP rises 5% per wave (capped at ×2) and grunts get a little faster. The attack director scales with the wave number. Personal bests (wave, kills, time) are saved locally.
+- **Game shell:** title screen over the live arena, Esc / Start to pause (resume, restart, controls, sound), and a game-over card with your best. A subtle pixel-font HUD: hearts top-left, wave number and a dot per enemy left top-right, short fading banners.
+- **Art:** the moonlit palette and set dressing from `art/reference/world-mood-target.png`: violet sky, big moon, drifting clouds, castle and aqueduct in layered fog with slight parallax, chunky stone with hanging trim, ivy, torn red banners, swaying lanterns and a brazier with warm light, a statue, dark foreground foliage, drifting motes. The hero sprite is the user's `art/reference/keeper-sprite.png`, used pixel-for-pixel for the head-to-hips (drawn chain removed). The legs are drawn in code in its colours so they animate. The game renders at **2× (960×540)** so the hero keeps that detail, while the world and physics stay 480×270 units. A stowed chain hangs behind the hero; a thrown one is drawn in front.
+- **Next:** enemies still use the old simple sprites and should get the same art treatment.
+
+**Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `render/` (`scene.js` moonlit keep, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).

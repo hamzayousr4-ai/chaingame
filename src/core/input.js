@@ -15,11 +15,12 @@ const KEYMAP = {
   KeyR: 'restart',
   KeyG: 'debug',
   KeyH: 'help',
+  Escape: 'pause', KeyP: 'pause',
   KeyS: 'down', ArrowDown: 'down',
 };
 
 // Standard gamepad: 0 A, 4 LB, 5 RB, 6 LT, 7 RT, 8 Select/View, 9 Start/Menu
-const PADMAP = { 0: 'jump', 4: 'tether', 5: 'yank', 6: 'reel', 7: 'launch', 8: 'tuning', 9: 'restart' };
+const PADMAP = { 0: 'jump', 4: 'tether', 5: 'yank', 6: 'reel', 7: 'launch', 8: 'tuning', 9: 'pause' };
 
 export class Input {
   constructor(canvasEl, toInternal) {

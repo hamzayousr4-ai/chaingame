@@ -1,5 +1,7 @@
-// DOM overlay: HUD, banners, help card, end screens and the hidden tuning panel.
+// Menus (DOM, kept quiet): title, pause, controls, game over, and the hidden
+// tuning panel. The in-game HUD is drawn in pixels by render/hud.js.
 import { CFG, DEFAULTS, saveTuning, resetTuning } from '../game/config.js';
+import { setMuted, isMuted } from '../core/audio.js';
 
 const SLIDERS = [
   ['chainLength', 'Chain length', 60, 260, 1, 'px'],
@@ -14,37 +16,53 @@ const SLIDERS = [
   ['tetherTighten', 'Tether winch (body-body)', 0.3, 1, 0.05, 'x'],
 ];
 
+const CONTROLS = `
+  <div class="cols">
+    <div><b>Keyboard + mouse</b>
+      <p><i>A D</i> move &middot; <i>W / Space</i> jump &middot; <i>S</i> fast-fall</p>
+      <p>Hold <i>left click</i> to throw and hold, let go to release</p>
+      <p><i>Right click</i> reel in &middot; <i>Shift</i> yank &middot; <i>E</i> tether</p>
+      <p><i>Esc</i> pause</p></div>
+    <div><b>Controller</b>
+      <p><i>L-stick</i> move &middot; <i>A</i> jump &middot; <i>R-stick</i> aim</p>
+      <p>Hold <i>RT</i> to throw, let go to release</p>
+      <p><i>LT</i> reel &middot; <i>RB</i> yank &middot; <i>LB</i> tether</p>
+      <p><i>Start</i> pause</p></div>
+  </div>
+  <p class="tip">Hook a ring to swing; reel in mid-air to zip up and vault. Yank at the top of a swing to launch.
+  Hold into a wall to slide, jump to kick off. Fling enemies into walls, spikes and each other.
+  Brutes are armoured in front: hit them from behind or above, or stagger them first.</p>`;
+
+function fmtTime(s) { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+
 export class UI {
-  constructor(root) {
+  constructor(root, actions) {
     this.root = root;
+    this.actions = actions;
     root.innerHTML = `
-      <div class="hud">
-        <div class="hearts"></div>
-        <div class="wave"></div>
+      <div class="title screen">
+        <div class="t-name">The Keeper</div>
+        <div class="t-sub">hold the keep. survive the night.</div>
+        <div class="t-best"></div>
+        <div class="t-cta">press any key or click to begin</div>
+        <div class="t-hint">Esc / Start: controls</div>
       </div>
-      <div class="banner hidden"><div class="b-title"></div><div class="b-sub"></div></div>
-      <div class="end hidden"></div>
-      <div class="help">
-        <div class="help-title">CONTROLS <span>H to hide</span></div>
-        <div class="cols">
-          <div><b>Keyboard + mouse</b>
-            <p>A / D move &middot; W / Space jump &middot; <i>S</i> fast-fall</p>
-            <p>Mouse aim &middot; hold <i>left click</i> launch</p>
-            <p>let go to release &middot; <i>right click</i> reel / recall</p>
-            <p><i>Shift</i> yank &middot; <i>E</i> tether</p></div>
-          <div><b>Controller</b>
-            <p>L-stick move (down = fast-fall) &middot; R-stick aim</p>
-            <p>hold <i>RT</i> launch &middot; let go to release</p>
-            <p><i>LT</i> reel &middot; <i>RB</i> yank &middot; <i>LB</i> tether</p>
-            <p><i>A</i> jump</p></div>
+      <div class="pause screen hidden">
+        <div class="p-title">Paused</div>
+        <div class="menu">
+          <button data-a="resume">Resume</button>
+          <button data-a="restart">Restart</button>
+          <button data-a="controls">Controls</button>
+          <button data-a="sound">Sound: on</button>
         </div>
-        <p class="tip">Hold into a wall in the air to slide down it, jump to kick off. Land fast to slide; jump out of a slide to keep the speed. Hook the ring to swing; reel in mid-air to zip up and vault. Yank at the top of a swing to launch. Fling grunts into walls, spikes or each other. Brutes' fronts are armoured: hit them from behind or above, or stagger them first.</p>
-        <p class="tip dim">T tuning &middot; G debug view &middot; R restart</p>
+        <div class="controls hidden">${CONTROLS}</div>
       </div>
-      <div class="start">
-        <div class="s-title">CHAIN</div>
-        <div class="s-sub">combat prototype</div>
-        <div class="s-cta">click or press any button</div>
+      <div class="over screen hidden">
+        <div class="o-title">The Keeper fell</div>
+        <div class="o-stats"></div>
+        <div class="o-best"></div>
+        <div class="menu"><button data-a="restart">Try again</button></div>
+        <div class="o-hint">R / Start</div>
       </div>
       <div class="tuning hidden">
         <div class="t-head">TUNING <span>T to close</span></div>
@@ -52,15 +70,51 @@ export class UI {
         <div class="t-btns"><button data-a="copy">Copy values</button><button data-a="reset">Reset</button></div>
         <div class="t-msg"></div>
       </div>`;
-    this.hearts = root.querySelector('.hearts');
-    this.wave = root.querySelector('.wave');
-    this.banner = root.querySelector('.banner');
-    this.end = root.querySelector('.end');
-    this.help = root.querySelector('.help');
-    this.start = root.querySelector('.start');
+    this.title = root.querySelector('.title');
+    this.pause = root.querySelector('.pause');
+    this.over = root.querySelector('.over');
     this.tuning = root.querySelector('.tuning');
+    this.controls = root.querySelector('.pause .controls');
+    root.querySelectorAll('.menu button').forEach((b) => {
+      b.addEventListener('mousedown', (e) => e.stopPropagation());
+      b.addEventListener('click', (e) => { e.stopPropagation(); this.onButton(b.dataset.a); });
+    });
+    this.title.addEventListener('mousedown', () => this.actions.start());
     this.buildTuning();
-    this.lastHearts = -1;
+    this.showBest();
+    this.setScreen('title');
+  }
+
+  onButton(a) {
+    if (a === 'resume') this.actions.resume();
+    if (a === 'restart') this.actions.restart();
+    if (a === 'controls') this.controls.classList.toggle('hidden');
+    if (a === 'sound') { setMuted(!isMuted()); this.pause.querySelector('[data-a="sound"]').textContent = `Sound: ${isMuted() ? 'off' : 'on'}`; }
+  }
+
+  showBest() {
+    let b = {};
+    try { b = JSON.parse(localStorage.getItem('chaingame.best') || '{}'); } catch (e) { /* ignore */ }
+    this.title.querySelector('.t-best').textContent = b.wave ? `best: wave ${b.wave}` : '';
+  }
+
+  setScreen(name) {
+    this.screen = name;
+    this.title.classList.toggle('hidden', name !== 'title');
+    this.pause.classList.toggle('hidden', name !== 'pause');
+    this.over.classList.toggle('hidden', name !== 'over');
+    if (name !== 'pause') this.controls.classList.add('hidden');
+    this.root.classList.toggle('interactive', name !== 'none');
+  }
+
+  showGameOver(world) {
+    const wv = world.waves.current;
+    this.over.querySelector('.o-stats').textContent = `wave ${wv}  ·  ${world.kills} defeated  ·  ${fmtTime(world.time)}`;
+    const b = world.best;
+    const best = this.over.querySelector('.o-best');
+    best.textContent = world.newBest ? 'new best' : b ? `best: wave ${b.wave}` : '';
+    best.classList.toggle('new', !!world.newBest);
+    this.setScreen('over');
   }
 
   buildTuning() {
@@ -94,41 +148,4 @@ export class UI {
   }
 
   toggleTuning() { this.tuning.classList.toggle('hidden'); }
-  toggleHelp() {
-    if (this.help.classList.contains('faded')) { this.help.classList.remove('faded', 'hidden'); return; }
-    this.help.classList.toggle('hidden');
-  }
-  hideStart() { this.start.classList.add('hidden'); }
-
-  update(world, dt) {
-    const hero = world.hero;
-    if (hero.hp !== this.lastHearts) {
-      this.lastHearts = hero.hp;
-      let h = '';
-      for (let i = 0; i < 5; i++) h += `<i class="heart ${i < hero.hp ? '' : 'empty'}"></i>`;
-      this.hearts.innerHTML = h;
-    }
-    const wv = world.waves;
-    const t = world.time;
-    const time = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    this.wave.textContent = wv.current > 0 ? `WAVE ${wv.current}/${wv.total}  ·  ${wv.remaining} LEFT  ·  ${time}` : time;
-
-    if (world.banner) {
-      world.banner.t -= dt;
-      this.banner.classList.remove('hidden');
-      this.banner.querySelector('.b-title').textContent = world.banner.text;
-      this.banner.querySelector('.b-sub').textContent = world.banner.sub || '';
-      if (world.banner.t <= 0) world.banner = null;
-    } else this.banner.classList.add('hidden');
-
-    if (world.state === 'dead' || world.state === 'cleared') {
-      if (this.end.classList.contains('hidden')) {
-        this.end.classList.remove('hidden');
-        this.end.innerHTML = world.state === 'dead'
-          ? `<div class="e-title">FALLEN</div><div class="e-sub">Wave ${wv.current} of ${wv.total} &middot; ${world.kills} killed &middot; ${time}</div><div class="e-cta">R / Start to try again</div>`
-          : `<div class="e-title">ALL WAVES CLEARED</div><div class="e-sub">${time} &middot; ${world.kills} killed &middot; ${hero.hitsTaken} hits taken</div><div class="e-cta">R / Start to play again</div>`;
-      }
-      if (world.state === 'cleared') this.banner.classList.add('hidden');
-    } else this.end.classList.add('hidden');
-  }
 }

@@ -4,37 +4,47 @@
 
 export const PAL = {
   hair: '#d3ccd6', hairS: '#8f8896', skin: '#a88a7e', mask: '#141016', eye: '#e8d9a8',
-  scarf: '#ddd3c3', scarfS: '#a99d8e', mantle: '#d6cbb9', body: '#2a1f28', bodyS: '#1a1319',
-  sash: '#6e2a2e', buckle: '#c2b4a2', glove: '#1c1519', pants: '#2e232c', pantsS: '#1f171e',
-  boot: '#4a3c42', bootL: '#7d6d72',
+  scarf: '#e6dccb', scarfS: '#b0a392', mantle: '#d6cbb9', body: '#2a1f28', bodyS: '#1a1319',
+  sash: '#742634', buckle: '#cfc4b8', glove: '#1f1822', pants: '#2f2633', pantsS: '#211a26',
+  boot: '#544650', bootL: '#8a7a80', bootBuckle: '#bdb2b8',
   iron: '#a7a0a8', ironD: '#5e5862', ironL: '#d9d3da', ironDD: '#3a353e',
   blade: '#dcd7dd', bladeS: '#8d8790',
   red: '#c43a3a', redD: '#6e2a2e',
   wood: '#7a5236', woodD: '#5a3a28', woodDD: '#3a2418', woodL: '#9a6a46',
 };
 
-// Upper body of the hero, facing right. Legs are drawn procedurally.
+// Upper body of the hero, facing right (16 wide, hips at row 19). Legs are
+// drawn procedurally so they can animate. After art/reference/hero-idle.png:
+// messy silver hair with a stray strand, bangs over the eyes (one glints),
+// black mask, chunky cream scarf and frayed mantle, plum tunic, maroon sash,
+// leather belt with silver buckles, fingerless gloves.
 const HERO_TOP = [
-  '......h.......',
-  '.....hh.h.....',
-  '...hhhhhhh....',
-  '..hhhhhhhhh...',
-  '.hhHhhhhhhhh..',
-  '..hHhfffhHh...',
-  '..HhkkkkkeH...',
-  '...Hkkkkkk....',
-  '...cccccccc...',
-  '..cCccccccCc..',
-  '.mmmbbbbbmmm..',
-  '.mmbbbbbbbmm..',
-  '..gbbrrrrbbg..',
-  '..gbrroorrbg..',
-  '...bbrrrrbb...',
+  '........h.......',
+  '.......hh.......',
+  '....h.hhhh.h....',
+  '...hhhhhhhhhh...',
+  '..hhHhhhhhhHhh..',
+  '.hhhHhhhhhhHhhh.',
+  '..dHhhHhhHhhHd..',
+  '..dhHdhhHdhHhd..',
+  '...dkkkkkkekd...',
+  '....kkkkkkkk....',
+  '...cccccccccc...',
+  '..cCcccccCcccc..',
+  '.mmmCcccccCmmmm.',
+  'mMmmbbBbbbbbmmMm',
+  'nMmGbbbBbbbbGmMn',
+  '..gGbbrrbbbbGg..',
+  '..gbRrrrbbbbbg..',
+  '...lllollllol...',
+  '...brRrbbbbbb...',
 ];
 const HERO_KEY = {
-  h: PAL.hair, H: PAL.hairS, f: PAL.skin, k: PAL.mask, e: PAL.eye, c: PAL.scarf, C: PAL.scarfS,
-  m: PAL.mantle, b: PAL.body, r: PAL.sash, o: PAL.buckle, g: PAL.glove,
+  h: '#e2dce6', H: '#aaa2b4', d: '#6c6478', k: '#141018', e: '#f0e6c8',
+  c: '#e6dccb', C: '#b0a392', m: '#d4c8b6', M: '#958877', n: '#6a5f52',
+  b: '#2c2332', B: '#1b1521', r: '#742634', R: '#511823', o: '#cfc4b8', l: '#4c3629', g: '#1f1822', G: '#3a2f3d',
 };
+export const HERO_HIP = HERO_TOP.length;
 
 export function heroPixels() {
   const px = [];
@@ -86,7 +96,7 @@ export function bladeSprites() {
       const S = 40, c = document.createElement('canvas');
       c.width = S; c.height = S;
       const g = c.getContext('2d', { willReadFrequently: true });
-      g.translate(S / 2, S / 2); g.rotate(a); if (f) g.scale(1, -1);
+      g.translate(S / 2, S / 2); g.rotate(a); if (f) g.scale(1, -1); g.scale(0.82, 0.82);
       // blade body
       g.fillStyle = PAL.blade;
       g.beginPath(); g.moveTo(0, -1.5);

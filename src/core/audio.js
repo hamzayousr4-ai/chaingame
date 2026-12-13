@@ -3,6 +3,14 @@
 // pitch and loudness can follow the physics (head speed, impact speed).
 
 let ctx = null, master = null, noiseBuf = null;
+let muted = false;
+try { muted = localStorage.getItem('chaingame.muted') === '1'; } catch (e) { /* ignore */ }
+export function isMuted() { return muted; }
+export function setMuted(m) {
+  muted = m;
+  try { localStorage.setItem('chaingame.muted', m ? '1' : '0'); } catch (e) { /* ignore */ }
+  if (master) master.gain.value = m ? 0 : 0.55;
+}
 const last = {};
 
 export function initAudio() {
@@ -14,7 +22,7 @@ export function initAudio() {
   comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 4;
   comp.attack.value = 0.003; comp.release.value = 0.12;
   master = ctx.createGain();
-  master.gain.value = 0.55;
+  master.gain.value = muted ? 0 : 0.55;
   master.connect(comp); comp.connect(ctx.destination);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);

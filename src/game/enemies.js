@@ -97,6 +97,7 @@ export class Enemy {
     this.spikeCD = Math.max(0, this.spikeCD - dt);
     this.dodgeCD = Math.max(0, this.dodgeCD - dt);
     this.flash = Math.max(0, this.flash - dt);
+    this.fade = Math.max(0, (this.fade || 0) - dt);
     this.cd = Math.max(0, this.cd - dt);
     this.attackActive = false;
 
@@ -185,6 +186,13 @@ export class Enemy {
     // in the air: only steer to speed up, never brake (so pit jumps carry)
     else if (this.dir && sign(b.vx) !== -this.dir && Math.abs(b.vx) < speed) b.vx = approach(b.vx, this.dir * speed, 200 * dt);
     if (b.onGround && this.dir && this.pitAhead()) { b.vy = -340; b.vx = this.dir * 135; }
+    // hop over a crate in the way
+    if (b.onGround && this.dir && this.type !== 'brute') {
+      for (const c of this.world.crates) {
+        const ahead = (c.body.x - b.x) * this.dir;
+        if (ahead > 0 && ahead < b.hw + c.body.hw + 4 && Math.abs((c.body.y + c.body.hh) - (b.y + b.hh)) < 3) { b.vy = -300; b.vx = this.dir * Math.max(80, speed); break; }
+      }
+    }
   }
 
   // Simple platform-aware chase: if the hero stands on a ledge above us, go
@@ -195,7 +203,11 @@ export class Enemy {
     const mine = w.platformUnder(b);
     if (hp && hp !== mine && h.y < b.y - 24) {
       const left = hp.x - b.hw - 3, right = hp.x + hp.w + b.hw + 3;
-      const edge = Math.abs(b.x - left) < Math.abs(b.x - right) ? left : right;
+      // only edges you can actually stand beside (balconies are built into the towers)
+      const free = (x) => !w.staticSolids.some((s) => s.mat !== 'bound' && x + b.hw > s.x && x - b.hw < s.x + s.w && b.y > s.y && b.y < s.y + s.h);
+      const opts = [left, right].filter(free);
+      if (!opts.length) return { x: h.x, climb: null };
+      const edge = opts.reduce((a, c) => (Math.abs(b.x - c) < Math.abs(b.x - a) ? c : a));
       const rise = b.y + b.hh - hp.y;
       return { x: edge, climb: hp, rise, edge };
     }
@@ -221,7 +233,8 @@ export class Enemy {
     if (dist > 60 || dist < 10) return false;
     if ((h.vx * dx + h.vy * dy) / dist < 300) return false;
     this.lastDodgeRoll = ch.launchId;
-    const chance = [0, 0, 0.12, 0.22, 0.28, 0.33][this.world.waves.current] || 0.2;
+    const n = this.world.waves.current;
+    const chance = n < 2 ? 0 : Math.min(0.35, 0.06 * n);
     if (Math.random() > chance) return false;
     const away = sign(b.x - this.hero.body.x) || 1;
     b.vx = away * 170; b.vy = -220;

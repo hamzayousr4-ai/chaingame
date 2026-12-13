@@ -44,7 +44,7 @@ export class Hero {
     this.lastKickBox = null;
     this.wasGround = false;
     // little scarf tail, purely visual
-    this.scarf = Array.from({ length: 4 }, () => ({ x: x, y: y, ox: x, oy: y }));
+    this.scarf = Array.from({ length: 7 }, () => ({ x: x, y: y, ox: x, oy: y }));
   }
 
   hand() {
@@ -84,6 +84,7 @@ export class Hero {
     this.inv = Math.max(0, this.inv - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.launchGlow = Math.max(0, this.launchGlow - dt);
+    this.healPulse = Math.max(0, (this.healPulse || 0) - dt);
     this.diveCD = Math.max(0, this.diveCD - dt);
     this.throwPose = Math.max(0, this.throwPose - dt);
     this.yankPose = Math.max(0, this.yankPose - dt);
@@ -258,7 +259,7 @@ export class Hero {
     if (b.onGround || !inp || !inp.moveX || this.world.chain.state === 'hooked') return;
     const dir = Math.sign(inp.moveX);
     for (const s of w.staticSolids) {
-      if (s.mat === 'bound' || s.mat === 'wall') continue;
+      if (s.mat === 'bound' || s.mat === 'tower' || s.mat === 'aqueduct') continue;
       const face = dir > 0 ? s.x : s.x + s.w;
       if (Math.abs((b.x + dir * b.hw) - face) > 2) continue;
       const feet = b.y + b.hh;
@@ -288,17 +289,17 @@ export class Hero {
 
   updateScarf(dt) {
     const b = this.body;
-    const nx = b.x - this.facing * 2, ny = b.y - 6;
+    const nx = b.x - this.facing * 2, ny = b.y - 8;
     const s = this.scarf;
     s[0].x = nx; s[0].y = ny;
     for (let i = 1; i < s.length; i++) {
       const p = s[i];
       const vx = (p.x - p.ox) * 0.9, vy = (p.y - p.oy) * 0.9;
       p.ox = p.x; p.oy = p.y;
-      p.x += vx - this.facing * 0.15; p.y += vy + 0.04;
+      p.x += vx - this.facing * 0.18 + Math.sin(this.world.time * 6 + i) * 0.06; p.y += vy + 0.03;
       const q = s[i - 1];
       const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || 1;
-      p.x = q.x + dx / d * 2.5; p.y = q.y + dy / d * 2.5;
+      p.x = q.x + dx / d * 2.6; p.y = q.y + dy / d * 2.6;
     }
   }
 

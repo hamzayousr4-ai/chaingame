@@ -47,12 +47,12 @@ export class World {
     this.spikes = a.spikes;
     this.crates = a.crateSpots.map((p) => new Crate(p.x, p.y));
     this.enemies = [];
-    this.hero = new Hero(this, 300, 200);
+    this.hero = new Hero(this, 320, 228);
     this.chain = new Chain(this);
     this.chain.reset();
     this.particles.list = [];
     this.waves = new Waves(this);
-    this.state = 'play';
+    this.state = 'title';   // title | play | dead
     this.time = 0;
     this.kills = 0;
     this.markers = [];
@@ -62,6 +62,32 @@ export class World {
     this.lastAttackStart = -9;
     this.debug = this.debug || false;
     this.banner = null;
+    this.doorFx = {};      // door -> warning timer
+  }
+
+  startRun() {
+    this.reset();
+    this.state = 'play';
+    this.waves.start();
+  }
+
+  // ---- spawning through the tower doorways (or out of the sky) ----
+  doorWarn(door, t) {
+    this.doorFx[door] = Math.max(this.doorFx[door] || 0, t);
+  }
+  spawnAtDoor(type, door, scale) {
+    let x, y, side = 0;
+    if (door === 'sky') { x = 150 + Math.random() * 180; y = -14; }
+    else { const d = this.arena.doors[door]; x = d.x; y = d.y; side = d.side; }
+    const e = this.spawnEnemy(type, x, y);
+    if (door !== 'sky') { e.body.y = y - e.body.hh - 0.01; e.body.vx = -side * 50; e.body.onGround = true; }
+    e.fade = 0.4;
+    if (scale) {
+      e.hp = e.maxHp = Math.round(e.maxHp * scale.hp);
+      if (e.speed) e.speed *= scale.pace;
+    }
+    if (door !== 'sky') this.particles.dust(x - side * 4, y, 5, 30);
+    return e;
   }
 
   solidsFor() { return this.staticSolids; }
@@ -69,8 +95,8 @@ export class World {
   // ---- attack director: only a few enemies may commit to an attack at once ----
   // Not a queue: everyone presses in and attacks when ready. The director only
   // spaces attack starts apart and caps how many are mid-attack at once.
-  maxAttackers() { return [2, 2, 2, 2, 3, 4][this.waves.current] || 3; }
-  attackSpacing() { return [0.5, 0.8, 0.6, 0.45, 0.38, 0.32][this.waves.current] || 0.4; }
+  maxAttackers() { return Math.min(5, 2 + Math.floor(Math.max(0, this.waves.current - 2) / 3)); }
+  attackSpacing() { const n = Math.max(1, this.waves.current); return Math.max(0.25, 0.85 - (n - 1) * 0.06); }
   requestToken(e) {
     if (this.attackers.has(e)) return true;
     for (const a of this.attackers) if (a.dead) this.attackers.delete(a);
@@ -136,6 +162,7 @@ export class World {
   step(dt, input) {
     const inp = this.hero.dead ? NO_INPUT : input;
     if (this.state === 'play') this.time += dt;
+    if (this.state === 'title') { this.hero.update(dt, inp); this.hero.move(dt); this.chain.control(dt, inp, this.hero.aim); this.chain.integrate(dt); this.chain.solve(dt); this.chain.updateLinks(dt); this.hero.updateScarf(dt); return; }
 
     // 1. intent and forces
     this.hero.update(dt, inp);
@@ -176,6 +203,7 @@ export class World {
     this.chain.updateLinks(dt);
     this.hero.updateScarf(dt);
     this.waves.update(dt);
+    for (const k of Object.keys(this.doorFx)) this.doorFx[k] = Math.max(0, this.doorFx[k] - dt);
     for (const m of this.markers) m.t -= dt;
     this.markers = this.markers.filter((m) => m.t > 0);
     for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].dead) this.enemies.splice(i, 1);
@@ -331,6 +359,14 @@ export class World {
   onHeroDeath() {
     this.state = 'dead';
     this.chain.retract();
+    // personal bests
+    try {
+      const b = JSON.parse(localStorage.getItem('chaingame.best') || '{}');
+      this.newBest = this.waves.current > (b.wave || 0);
+      const nb = { wave: Math.max(b.wave || 0, this.waves.current), kills: Math.max(b.kills || 0, this.kills), time: Math.max(b.time || 0, Math.round(this.time)) };
+      localStorage.setItem('chaingame.best', JSON.stringify(nb));
+      this.best = nb;
+    } catch (e) { this.best = null; }
   }
 
   solidAt(x, y) { return !!pointInBoxes(x, y, this.staticSolids); }

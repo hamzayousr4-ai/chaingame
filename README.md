@@ -1,6 +1,6 @@
-# CHAIN — combat prototype
+# THE KEEPER — chain combat wave-survival
 
-A side-on pixel-art wave-survival game where your only weapon is a heavy chain with a scythe head. This repo is currently the **combat prototype**: one arena, three enemy types, five waves, placeholder art. Feel first, art later.
+A side-on pixel-art wave-survival game where your only weapon is a heavy chain with a scythe head. One arena (the Moonlit Keep), endless waves of three enemy types, survive as long as you can.
 
 **Play:** open `index.html` through any static server (ES modules don't load from `file://`), e.g.
 ```
@@ -20,7 +20,7 @@ or use the GitHub Pages build linked in the repo description.
 | Reel / recall (in the air on the ring: zip + vault) | Right mouse | LT |
 | Yank | Shift | RB |
 | Tether | E (or middle mouse) | LB |
-| Tuning panel / debug / restart | T / G / R | View / – / Start |
+| Pause / tuning / debug / restart | Esc / T / G / R | Start / View / – / – |
 
 ## Tuning
 Press **T** for sliders (chain length, weight, swing force, yank, gravity, hit-stop and more). Values save in your browser. **Copy values** puts them on your clipboard to paste back into a chat.

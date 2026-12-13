@@ -1,6 +1,13 @@
 // Draws the world into a 480x270 canvas. Everything snaps to whole pixels.
 import { W, H, GROUND_Y } from '../game/arena.js';
 import { PAL, heroPixels, gruntPixels, bladeFor } from './sprites.js';
+import { KEEPER_PAL, KEEPER_UPPER, KEEPER_HIP, KEEPER_CX } from './keeper.js';
+import { Scene } from './scene.js';
+import { drawHud } from './hud.js';
+
+// The game renders at 2x the world resolution: the world (and all its tuned
+// physics) stays 480x270 units; the hero is drawn at full 960x540 detail.
+export const RS = 2;
 import { CFG } from '../game/config.js';
 
 const HERO_PX = heroPixels();
@@ -15,178 +22,39 @@ const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), pa
 
 export class Renderer {
   constructor(canvas) {
-    this.c = canvas; this.c.width = W; this.c.height = H;
+    this.c = canvas; this.c.width = W * RS; this.c.height = H * RS;
     this.g = canvas.getContext('2d');
     this.g.imageSmoothingEnabled = false;
-    this.bg = null; this.static = null;
-  }
-
-  // ---------- pre-rendered layers ----------
-  buildBackground() {
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    const rnd = seeded(7);
-    // dusk sky: banded with checker dithering between bands
-    const stops = ['#0d090f', '#130c15', '#1a101b', '#22131f', '#2c1823', '#381d27', '#45232b', '#55292f', '#653234'];
-    const bandH = 24;
-    for (let y = 0; y < H; y++) {
-      const f = Math.min(stops.length - 1.001, y / bandH);
-      const i = Math.floor(f), t = f - i;
-      for (let x = 0; x < W; x++) {
-        const useNext = t > 0.5 ? ((x + y) % 2 === 0 || t > 0.8) : t > 0.3 && (x + y) % 4 === 0;
-        g.fillStyle = stops[useNext ? i + 1 : i];
-        g.fillRect(x, y, 1, 1);
-      }
-    }
-    // low sun glow behind the ruins
-    const img = g.getImageData(0, 0, W, H);
-    const glow = hex('#8a4438');
-    for (let y = 120; y < H; y++) for (let x = 0; x < W; x++) {
-      const d = Math.hypot((x - 150) / 1.6, y - 222);
-      let k = Math.max(0, 1 - d / 110);
-      k = k * k * 0.55;
-      if (((x * 7 + y * 13) % 5) / 5 > k * 4) continue;
-      const p = (y * W + x) * 4;
-      img.data[p] += (glow[0] - img.data[p]) * k; img.data[p + 1] += (glow[1] - img.data[p + 1]) * k; img.data[p + 2] += (glow[2] - img.data[p + 2]) * k;
-    }
-    g.putImageData(img, 0, 0);
-    // a few stars
-    g.fillStyle = '#4a3a48';
-    for (let i = 0; i < 40; i++) g.fillRect(Math.floor(rnd() * W), Math.floor(rnd() * 90), 1, 1);
-    // far castle ruins
-    const far = '#22141c';
-    g.fillStyle = far;
-    let x = -10;
-    while (x < W) {
-      const w = 18 + Math.floor(rnd() * 34);
-      const top = 150 + Math.floor(rnd() * 40);
-      g.fillRect(x, top, w, H - top);
-      // battlements
-      for (let bx = x; bx < x + w - 2; bx += 4) if (rnd() > 0.35) g.fillRect(bx, top - 3, 2, 3);
-      // occasional tower
-      if (rnd() > 0.6) {
-        const tw = 10 + Math.floor(rnd() * 8), tx = x + Math.floor(rnd() * Math.max(1, w - tw));
-        const tt = top - 26 - Math.floor(rnd() * 34);
-        g.fillRect(tx, tt, tw, top - tt);
-        for (let bx = tx; bx < tx + tw - 1; bx += 3) if (rnd() > 0.3) g.fillRect(bx, tt - 2, 2, 2);
-        if (rnd() > 0.4) { g.fillStyle = '#5a3036'; g.fillRect(tx + Math.floor(tw / 2) - 1, tt + 8, 2, 4); g.fillStyle = far; }
-      }
-      x += w + Math.floor(rnd() * 10) - 4;
-    }
-    // nearer broken arches
-    const mid = '#170d13';
-    g.fillStyle = mid;
-    for (let ax = 10; ax < W; ax += 92) {
-      const top = 168 + Math.floor(rnd() * 14);
-      const aw = 60, pw = 10;
-      g.fillRect(ax, top, pw, H - top);
-      g.fillRect(ax + aw, top + 6, pw, H - top);
-      // arch curve (broken on one side sometimes)
-      const broken = rnd() > 0.5;
-      for (let i = 0; i <= aw + pw; i++) {
-        const t = (i / (aw + pw)) * Math.PI;
-        const yy = top - Math.sin(t) * 18;
-        if (broken && i > (aw + pw) * 0.6) break;
-        g.fillRect(ax + i, Math.floor(yy), 1, 6);
-      }
-    }
-    // fog band
-    const fog = hex('#3a2530');
-    const fimg = g.getImageData(0, 200, W, 40);
-    for (let y = 0; y < 40; y++) for (let xx = 0; xx < W; xx++) {
-      const k = Math.sin((y / 40) * Math.PI) * 0.5;
-      if (((xx + y * 3) % 4) / 4 > k * 1.6) continue;
-      const p = (y * W + xx) * 4;
-      fimg.data[p] += (fog[0] - fimg.data[p]) * k; fimg.data[p + 1] += (fog[1] - fimg.data[p + 1]) * k; fimg.data[p + 2] += (fog[2] - fimg.data[p + 2]) * k;
-    }
-    g.putImageData(fimg, 0, 200);
-    this.bg = c;
-  }
-
-  buildStatic(world) {
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    const rnd = seeded(11);
-    const stone = { base: '#3b2e36', dark: '#2a2027', mortar: '#241b22', light: '#5c4a55', top: '#7a6670', speck: '#4d3d46' };
-    for (const s of world.staticSolids) {
-      if (s.mat === 'bound') continue;
-      const x0 = Math.max(0, s.x), x1 = Math.min(W, s.x + s.w), y0 = Math.max(0, s.y), y1 = Math.min(H, s.y + s.h);
-      if (s.mat === 'pitfloor') { g.fillStyle = '#140e12'; g.fillRect(x0, y0, x1 - x0, y1 - y0); continue; }
-      g.fillStyle = stone.base; g.fillRect(x0, y0, x1 - x0, y1 - y0);
-      const bw = s.mat === 'pillar' ? 10 : s.mat === 'wall' ? 20 : 16, bh = s.mat === 'wall' ? 10 : 8;
-      g.fillStyle = stone.mortar;
-      for (let y = y0; y < y1; y++) {
-        const row = Math.floor((y - s.y) / bh);
-        if ((y - s.y) % bh === 0) { g.fillRect(x0, y, x1 - x0, 1); continue; }
-        const off = (row % 2) * (bw / 2);
-        for (let x = x0; x < x1; x++) if ((x - s.x + off) % bw === 0) g.fillRect(x, y, 1, 1);
-      }
-      g.fillStyle = stone.speck;
-      for (let i = 0; i < ((x1 - x0) * (y1 - y0)) / 40; i++) g.fillRect(x0 + Math.floor(rnd() * (x1 - x0)), y0 + Math.floor(rnd() * (y1 - y0)), 1, 1);
-      // lit top edge on walkable surfaces, shadowed underside
-      if (s.mat !== 'wall') {
-        g.fillStyle = stone.top; g.fillRect(x0, s.y, x1 - x0, 1);
-        g.fillStyle = stone.light; g.fillRect(x0, s.y + 1, x1 - x0, 1);
-        for (let x = x0; x < x1; x += 1) if (rnd() > 0.82) g.fillRect(x, s.y + 2, 1, 1);
-      }
-      if (s.mat === 'ledge') { g.fillStyle = stone.dark; g.fillRect(x0, s.y + s.h - 1, x1 - x0, 1); }
-      if (s.mat === 'wall') { g.fillStyle = stone.light; g.fillRect(s.x + s.w / 2 < W / 2 ? s.x + s.w - 1 : s.x, y0, 1, y1 - y0); }
-      if (s.mat === 'pillar') {
-        g.fillStyle = stone.light; g.fillRect(s.x, s.y, 1, s.h); g.fillRect(s.x, s.y + 2, s.w, 1);
-        g.fillStyle = stone.dark; g.fillRect(s.x + s.w - 1, s.y, 1, s.h);
-        // cracks
-        g.fillStyle = stone.mortar;
-        let cx = s.x + 7, cy = s.y + 30;
-        for (let i = 0; i < 14; i++) { g.fillRect(cx, cy, 1, 1); cy++; cx += rnd() > 0.5 ? 1 : -1; }
-        // jagged broken base
-        const by = s.y + s.h;
-        for (let x = s.x; x < s.x + s.w; x++) {
-          const d = Math.floor(rnd() * 4);
-          g.fillStyle = stone.base; g.fillRect(x, by, 1, d);
-          g.fillStyle = stone.dark; g.fillRect(x, by + d, 1, 1);
-        }
-        // rubble from the missing base, on the floor below
-        for (let i = 0; i < 9; i++) {
-          const rx = s.x - 8 + Math.floor(rnd() * (s.w + 16)), rw = 2 + Math.floor(rnd() * 4), rh = 1 + Math.floor(rnd() * 3);
-          g.fillStyle = rnd() > 0.5 ? stone.base : stone.speck; g.fillRect(rx, GROUND_Y - rh, rw, rh);
-          g.fillStyle = stone.light; g.fillRect(rx, GROUND_Y - rh, rw, 1);
-        }
-      }
-    }
-    // spike pit
-    const sp = world.spikes;
-    g.fillStyle = '#4a1c20'; g.fillRect(sp.x, sp.y + sp.h - 2, sp.w, 2);
-    for (let x = sp.x + 1; x < sp.x + sp.w - 3; x += 5) {
-      for (let k = 0; k < sp.h; k++) {
-        const half = Math.floor((k / sp.h) * 2.5);
-        g.fillStyle = k < 2 ? '#a8323a' : k < 4 ? PAL.ironL : PAL.ironD;
-        g.fillRect(x + 2 - half, sp.y + k, half * 2 + 1, 1);
-      }
-    }
-    this.static = c;
+    this.scene = new Scene();
+    this.buildKeeper();
   }
 
   // ---------- frame ----------
   draw(world, input, time) {
     const g = this.g;
-    if (!this.bg) this.buildBackground();
-    if (!this.static) this.buildStatic(world);
     this.world = world;
     const cam = world.camera;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(this.bg, 0, 0);
-    g.setTransform(1, 0, 0, 1, cam.ox, cam.oy);
-    g.drawImage(this.static, 0, 0);
+    g.imageSmoothingEnabled = false;
+    // scene.drawBack leaves the transform at world scale with camera shake applied
+    this.scene.drawBack(g, world, time, cam, RS);
     this.drawRing(world);
-    this.drawMarkers(world, time);
     for (const c of world.crates) this.drawCrate(c);
-    for (const e of world.enemies) this.drawEnemy(e, time, world);
+    for (const e of world.enemies) {
+      if (e.fade > 0) g.globalAlpha = Math.max(0.15, 1 - e.fade / 0.4);
+      this.drawEnemy(e, time, world);
+      g.globalAlpha = 1;
+    }
+    // a stowed chain hangs at his side, behind the body (like the art); a thrown one is in front
+    const behind = world.chain.state === 'stowed' || world.chain.state === 'retract';
+    if (behind) this.drawChain(world.chain);
     this.drawHero(world.hero, time);
-    this.drawChain(world.chain);
+    if (!behind) this.drawChain(world.chain);
     this.drawParticles(world);
     this.drawAim(world, input);
     if (world.debug) this.drawDebug(world);
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    this.scene.drawFront(g, world, time, cam, RS);
+    g.setTransform(RS, 0, 0, RS, 0, 0);
+    drawHud(g, world, time);
     const hero = world.hero;
     if (hero.hurtFlash > 0) {
       g.fillStyle = `rgba(160,30,40,${hero.hurtFlash * 0.9})`;
@@ -198,18 +66,12 @@ export class Renderer {
 
   drawRing(world) {
     for (const r of world.rings) {
-      const g = this.g;
-      // iron post down into the pillar top
-      this.px(r.x - 1, r.y + r.r - 1, PAL.ironDD, 3, 124 - (r.y + r.r) + 1);
-      this.px(r.x - 1, r.y + r.r - 1, PAL.ironD, 1, 124 - (r.y + r.r) + 1);
-      this.px(r.x - 3, 122, PAL.ironDD, 7, 2);
       for (let a = 0; a < 28; a++) {
         const t = (a / 28) * Math.PI * 2;
         const x = r.x + Math.cos(t) * r.r, y = r.y + Math.sin(t) * r.r;
         const lit = Math.sin(t) < -0.2 || Math.cos(t) < -0.6;
         this.px(Math.floor(x), Math.floor(y), lit ? PAL.ironL : PAL.iron);
       }
-      void g;
     }
   }
 
@@ -308,76 +170,108 @@ export class Renderer {
     void world;
   }
 
-  // The hero is drawn into a small offscreen sprite, then composited with a
-  // shear (lean) and scale (squash/stretch) anchored at the feet.
-  heroSprite(hero, white) {
-    if (!this.hc) { this.hc = document.createElement('canvas'); this.hc.width = 24; this.hc.height = 30; this.hcg = this.hc.getContext('2d'); }
+  // ---------------- the Keeper (hero), drawn at full 2x detail ----------------
+  buildKeeper() {
+    const mk = (flip, tintCol) => {
+      const rows = KEEPER_UPPER, w = rows[0].length, h = rows.length;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      rows.forEach((row, y) => [...row].forEach((ch, x) => {
+        if (ch === '.') return;
+        g.fillStyle = tintCol || KEEPER_PAL[ch];
+        g.fillRect(flip ? w - 1 - x : x, y, 1, 1);
+      }));
+      return c;
+    };
+    this.keeper = { r: mk(false), l: mk(true), wr: mk(false, '#ffffff'), wl: mk(true, '#ffffff'), tr: mk(false, '#8f7f96'), tl: mk(true, '#8f7f96') };
+    this.hc = document.createElement('canvas'); this.hc.width = 56; this.hc.height = 64;
+    this.hcg = this.hc.getContext('2d');
+  }
+
+  // Compose the hero into a 56x64 hi-res canvas, feet at the bottom centre.
+  heroSprite(hero, mode) {
     const g = this.hcg, b = hero.body, f = hero.facing;
-    g.clearRect(0, 0, 24, 30);
-    const ox = 5, oy = 4;
-    const P = (x, y, c, w = 1, h = 1) => { g.fillStyle = white ? (white === true ? '#ffffff' : white) : c; g.fillRect(f > 0 ? ox + x : ox + 14 - x - w, oy + y, w, h); };
+    g.clearRect(0, 0, 56, 64);
+    const CX = 28, FEET = 63;
+    const tint = mode === 'white' ? '#ffffff' : mode === 'trail' ? '#8f7f96' : null;
+    const P = (x, y, c, w = 1, h = 1) => { g.fillStyle = tint || c; g.fillRect(f > 0 ? CX + x : CX - x - w, y, w, h); };
     const ground = b.onGround, ph = hero.runPhase;
     const sliding = hero.sliding, wall = hero.wallSliding, kick = hero.wallKick > 0;
     const running = ground && Math.abs(b.vx) > 20 && !sliding;
     const swinging = !ground && hero.world.chain.state === 'hooked' && hero.world.chain.heroAttached;
-    const crouch = sliding ? 3 : wall ? 1 : 0;     // upper body drops for slides
-    for (const [hx, off] of [[5, 0], [8, Math.PI]]) {
-      let fx = hx, fy = 23;
-      if (hero.dead) fx = hx + (off ? 2 : -1);
-      else if (sliding) { fx = hx + (off ? 4 : 2.5); fy = 23; }                 // legs out in front
-      else if (wall) { fx = hx - (off ? 1 : 2.5); fy = off ? 20 : 22; }          // feet braced back on the wall
-      else if (kick) { fx = hx - (off ? 0 : 2); fy = 19; }                       // tucked kick-off
-      else if (running) { fx = hx + Math.sin(ph + off) * 3.2; fy = 23 - Math.max(0, -Math.cos(ph + off)) * 2.5; }
-      else if (hero.fastFall) { fx = hx + (off ? 0.5 : -0.5); fy = 22; }
-      else if (swinging) { const trailX = -Math.sign(b.vx * f) * 1.5; fx = hx + trailX + (off ? 1 : -1); fy = 23; }
-      else if (!ground) { fx = hx + (off ? 1.5 : -1); fy = b.vy < 0 ? 20 + (off ? 0 : 1) : 22; }
-      else fx = hx + (off ? 1 : -1);
-      const col = off ? PAL.pantsS : PAL.pants;
-      const hipY = 15 + crouch;
-      for (let y = hipY; y <= Math.round(fy) - 3; y++) {
-        const t = (y - hipY) / Math.max(1, fy - 3 - hipY);
-        P(Math.round(hx + (fx - hx) * t) - 1, y, col, 3, 1);
+    const LEG = 18;                                   // hip to sole, hi-res px
+    const crouch = sliding ? 6 : wall ? 2 : 0;
+    const bob = running ? Math.round(Math.abs(Math.sin(ph)) * 1.5) : 0;
+    const hipY = FEET - LEG + crouch + bob;
+    const C = { pants: '#383037', fold: '#4b4049', dark: '#292127', out: '#0e0a0e', boot: '#231c21', bootL: '#836b6b', strap: '#c3b0a8', sole: '#0c080c' };
+    // legs (back leg first)
+    for (const [hx, off] of [[-3, Math.PI], [3, 0]]) {
+      let fx = hx, fy = FEET;
+      if (hero.dead) fx = hx + (off ? 4 : -2);
+      else if (sliding) { fx = hx + (off ? 9 : 6); fy = FEET; }
+      else if (wall) { fx = hx - (off ? 5 : 2); fy = off ? FEET - 2 : FEET - 6; }
+      else if (kick) { fx = hx - (off ? 4 : 0); fy = FEET - 8; }
+      else if (running) { fx = hx + Math.sin(ph + off) * 7; fy = FEET - Math.max(0, -Math.cos(ph + off)) * 5; }
+      else if (hero.fastFall) { fx = hx + (off ? -1 : 1); fy = FEET - 2; }
+      else if (swinging) { fx = hx - Math.sign(b.vx * f) * 3 + (off ? -2 : 2); fy = FEET - 1; }
+      else if (!ground) { fx = hx + (off ? -3 : 3); fy = b.vy < 0 ? FEET - 6 + (off ? 2 : 0) : FEET - 2; }
+      else fx = hx + (off ? -2 : 2);
+      const back = off !== 0;
+      const top = hipY, bottom = Math.round(fy) - 6;      // trousers end where the boot starts
+      for (let y = top; y <= bottom; y++) {
+        const t = (y - top) / Math.max(1, bottom - top);
+        const cx = Math.round(hx + (fx - hx) * t);
+        const wdt = t < 0.35 ? 5 : t < 0.78 ? 6 : 4;      // baggy at the knee, gathered at the shin
+        P(cx - Math.floor(wdt / 2) - 1, y, C.out, 1, 1);
+        P(cx - Math.floor(wdt / 2), y, back ? C.dark : C.pants, wdt, 1);
+        P(cx - Math.floor(wdt / 2) + wdt, y, C.out, 1, 1);
+        if (!back && t > 0.2 && t < 0.8 && (y % 3 === 0)) P(cx + 1, y, C.fold, 1, 1);
       }
-      if (Math.round(fy) - 3 < hipY) P(Math.round(fx) - 1, hipY, col, 3, 1);
+      // strapped boot
       const bx = Math.round(fx), by = Math.round(fy);
-      P(bx - 1, by - 2, PAL.bootL, 4, 1); P(bx - 1, by - 1, PAL.boot, 4, 2);
+      P(bx - 3, by - 6, C.boot, 5, 5);
+      P(bx - 3, by - 5, C.bootL, 5, 1); P(bx - 1, by - 5, C.strap, 2, 1);
+      P(bx - 3, by - 3, C.bootL, 5, 1); P(bx, by - 3, C.strap, 1, 1);
+      P(bx - 3, by - 1, C.sole, 7, 1); P(bx + 2, by - 2, C.boot, 2, 1);
     }
-    for (const [x, y, c] of HERO_PX) P(x, y + crouch, c);
-    // hand braced on the wall behind while sliding down it
-    if (wall) { P(0, 9 + crouch, PAL.glove, 2, 1); P(-1, 8 + crouch, PAL.glove, 1, 2); }
-    // arm reaching up the rope while swinging / out toward a throw
-    if (swinging || hero.throwPose > 0) for (let i = 0; i < 3; i++) P(11 + (i > 0 ? 1 : 0), 11 - i, PAL.glove);
+    // upper body from the reference sprite
+    const spr = tint === '#ffffff' ? (f > 0 ? this.keeper.wr : this.keeper.wl) : tint ? (f > 0 ? this.keeper.tr : this.keeper.tl) : (f > 0 ? this.keeper.r : this.keeper.l);
+    const ux = f > 0 ? CX - KEEPER_CX : CX - (spr.width - 1 - KEEPER_CX);
+    g.drawImage(spr, ux, hipY - KEEPER_HIP);
+    // a gloved hand on the wall behind while wall-sliding
+    if (wall) { P(-12, hipY - 14, '#231b22', 3, 3); P(-13, hipY - 13, '#3d3139', 1, 2); }
     return this.hc;
   }
 
   drawHero(hero, time) {
     const b = hero.body, g = this.g;
-    const footX = Math.round(b.x), footY = Math.round(b.y + b.hh);
     const cam = this.world.camera;
     const blink = hero.inv > 0 && !hero.dead && Math.floor(time * 14) % 2 === 0;
-    // scarf tail behind
-    for (let i = 1; i < hero.scarf.length; i++) {
+    // a short scarf end fluttering behind, drawn at full 2x detail
+    const half = (v) => Math.round(v * RS) / RS;
+    for (let i = 1; i < 5; i++) {
       const s = hero.scarf[i];
-      this.px(Math.round(s.x), Math.round(s.y), i < 3 ? PAL.scarf : PAL.scarfS, i < 2 ? 2 : 1, 1);
+      g.fillStyle = i < 2 ? '#b8ada2' : i < 4 ? '#8f8478' : '#6a6058';
+      g.fillRect(half(s.x), half(s.y), (i < 3 ? 2 : 1) / RS, 1 / RS);
     }
     const sq = hero.squash, sy = 1 - sq, sx = 1 + sq * 0.6;
     const draw = (spr, x, y, lean, alpha) => {
       g.globalAlpha = alpha;
-      g.setTransform(sx, 0, -lean * sy, sy, x + cam.ox, y + cam.oy);
-      g.drawImage(spr, -12, -28);
-      g.setTransform(1, 0, 0, 1, cam.ox, cam.oy);
+      // hi-res: drop to 1:1 screen pixels for the hero
+      g.setTransform(sx, 0, -lean * sy, sy, Math.round((x + cam.ox) * RS), Math.round((y + cam.oy) * RS));
+      g.drawImage(spr, -28, -64);
+      g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
       g.globalAlpha = 1;
     };
-    // afterimages: tinted copies of the current pose at recent positions
     if (hero.trail.length) {
-      const spr = this.heroSprite(hero, '#8f7f96');
-      hero.trail.forEach((t, i) => draw(spr, Math.round(t.x), Math.round(t.y + b.hh), t.lean, 0.1 + i * 0.07));
+      const spr = this.heroSprite(hero, 'trail');
+      hero.trail.forEach((t, i) => draw(spr, t.x, t.y + b.hh, t.lean, 0.1 + i * 0.07));
     }
     if (blink) return;
-    const spr = this.heroSprite(hero, hero.hurtFlash > 0.15);
-    draw(spr, footX, footY, hero.lean, 1);
-    if (hero.fastFall) { for (let i = 0; i < 3; i++) this.px(b.x - 4 + i * 4, b.y - 16 - i * 3, '#8f8896', 1, 4); }
-    if (hero.launchGlow > 0) this.px(Math.round(b.x) - 1, Math.round(b.y) - 14, '#ffe9c4', 3, 1);
+    const spr = this.heroSprite(hero, hero.hurtFlash > 0.15 ? 'white' : null);
+    draw(spr, b.x, b.y + b.hh, hero.lean, 1);
+    if (hero.fastFall) { for (let i = 0; i < 3; i++) this.px(b.x - 4 + i * 4, b.y - 18 - i * 3, '#8f8896', 1, 4); }
+    if (hero.launchGlow > 0) this.px(Math.round(b.x) - 1, Math.round(b.y) - 16, '#ffe9c4', 3, 1);
   }
 
   drawChain(chain) {
