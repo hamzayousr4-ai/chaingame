@@ -32,7 +32,7 @@ class Grid {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (src[y * w + x]) continue;
       const n = (dx, dy) => { const X = x + dx, Y = y + dy; return X >= 0 && Y >= 0 && X < w && Y < h && src[Y * w + X] && src[Y * w + X] !== OUT; };
-      if (n(1, 0) || n(-1, 0) || n(0, 1) || n(0, -1)) this.c[y * w + x] = OUT;
+      void n;   // no dark outlines (user rule): shapes are defined by their own rim light and shading
     }
     if (rim) for (let y = 1; y < h; y++) for (let x = 1; x < w; x++) {
       const v = src[y * w + x];

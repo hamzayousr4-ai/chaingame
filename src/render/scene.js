@@ -471,7 +471,6 @@ export class Scene {
 
   drawRelic(P, kind, x, y, t) {
     const glint = Math.floor(t * 4) % 6 === 0;
-    P(x - 5, y - 5, '#120c16', 11, 11);
     if (kind === 'heart') {
       const rows = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
       rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') P(x - 3 + i, y - 3 + j, j < 2 && i < 3 ? '#ff7a7a' : '#c43a4a'); }));

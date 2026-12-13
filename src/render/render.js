@@ -6,6 +6,32 @@ import { linkSprite, LINK_SPRITE_SIZE, LINK_PITCH } from './chainArt.js';
 import { enemySprite } from './enemyArt.js';
 import { GEN } from './gen-sprites.js';
 
+// NO BLACK OUTLINES, anywhere (the user's rule). selOut() softens any dark
+// silhouette edge: an edge pixel that is near-black takes a darkened shade of
+// the colour just inside it, so shapes keep a defined but coloured edge.
+export function selOut(canvas) {
+  const g = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+  const img = g.getImageData(0, 0, w, h), d = img.data, src = new Uint8ClampedArray(d);
+  const A = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : src[(y * w + x) * 4 + 3]);
+  const lum = (i) => 0.3 * src[i] + 0.59 * src[i + 1] + 0.11 * src[i + 2];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (!src[i + 3] || lum(i) > 48) continue;
+    if (A(x + 1, y) && A(x - 1, y) && A(x, y + 1) && A(x, y - 1)) continue;   // not on the edge
+    // the brightest opaque neighbour that isn't itself near-black
+    let best = -1, bl = 48;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+      const X = x + dx, Y = y + dy;
+      if (!A(X, Y)) continue;
+      const j = (Y * w + X) * 4, l = lum(j);
+      if (l > bl) { bl = l; best = j; }
+    }
+    if (best < 0) { d[i + 3] = 0; continue; }
+    d[i] = src[best] * 0.72; d[i + 1] = src[best + 1] * 0.72; d[i + 2] = src[best + 2] * 0.72;
+  }
+  g.putImageData(img, 0, 0);
+}
+
 // Generated sprites (one painted pose each). Poses are made by moving that one
 // drawing: a step bob, leaning (shear) into windups and lunges, squash on
 // impact, a flap for wings. Until they load, the code-painted sprites are used.
@@ -15,6 +41,7 @@ for (const [k, src] of Object.entries(GEN)) {
   img.onload = () => {
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
     c.getContext('2d').drawImage(img, 0, 0);
+    selOut(c); selOut(c);   // twice: the painted art has a 1-2 px dark rim
     const w = document.createElement('canvas'); w.width = img.width; w.height = img.height;
     const wg = w.getContext('2d'); wg.drawImage(img, 0, 0); wg.globalCompositeOperation = 'source-in'; wg.fillStyle = '#ffffff'; wg.fillRect(0, 0, w.width, w.height);
     genArt[k] = { canvas: c, white: w };
@@ -277,7 +304,6 @@ export class Renderer {
         this.px(px, py, i % 2 ? PAL.ironL : PAL.iron, 1, i % 2 ? 2 : 1);
       }
     }
-    this.px(x - 1, y - 1, '#100b14', w + 2, h + 2);
     this.px(x, y, '#1a1420', w, h);
     // bones inside
     this.px(x + 4, y + h - 5, '#b8a8a0', 6, 2); this.px(x + 9, y + h - 7, '#d8ccc4', 3, 3); this.px(x + 10, y + h - 6, '#1a1420', 1, 1);
@@ -437,6 +463,7 @@ export class Renderer {
         g.fillStyle = tintCol || KEEPER_PAL[ch];
         g.fillRect(flip ? w - 1 - x : x, y, 1, 1);
       }));
+      selOut(c);
       return c;
     };
     this.keeper = { r: mk(false), l: mk(true), wr: mk(false, '#ffffff'), wl: mk(true, '#ffffff'), tr: mk(false, '#8f7f96'), tl: mk(true, '#8f7f96') };
@@ -496,6 +523,7 @@ export class Renderer {
     g.drawImage(spr, ux, hipY - KEEPER_HIP);
     // a gloved hand on the wall behind while wall-sliding
     if (wall) { P(-12, hipY - 14, '#231b22', 3, 3); P(-13, hipY - 13, '#3d3139', 1, 2); }
+    selOut(this.hc);
     return this.hc;
   }
 
