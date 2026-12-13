@@ -11,7 +11,7 @@ import { rand } from '../core/math.js';
 const inside = (b, r, pad = 0) => b.x > r.x - pad && b.x < r.x + r.w + pad && b.y > r.y - pad && b.y < r.y + r.h + pad;
 
 export const RELICS = {
-  grip: { name: 'Iron Grip', sub: 'the tether is yours' },
+  grip: { name: 'Iron Grip', sub: 'your yank hits harder' },
   links: { name: 'Long Links', sub: 'the chain reaches further' },
   heart: { name: 'Heart Vessel', sub: 'one more heart' },
 };
@@ -188,7 +188,7 @@ export class KeepDirector {
     r.taken = true;
     this.relicsTaken.add(r.id);
     const info = RELICS[r.kind];
-    if (r.kind === 'grip') w.abilities.tether = true;
+    if (r.kind === 'grip') w.yankMul = 1.35;
     if (r.kind === 'links') w.setChainBonus(25);
     if (r.kind === 'heart') { hero.maxHp += 1; hero.hp = hero.maxHp; hero.healPulse = 1; }
     sfx.relic();

@@ -23,7 +23,7 @@ import { raycast } from '../physics/collide.js';
 // twice as wide, a flyer is small and light.
 const TYPES = {
   grunt: { w: 12, h: 20, mass: 1, hp: 30, colors: ['#6e5a72', '#3b2e40', '#c43a3a', '#b8a8b0'] },
-  brute: { w: 24, h: 32, mass: 7, hp: 160, colors: ['#8a828f', '#4a4350', '#c43a3a', '#2e2834'] },
+  brute: { w: 24, h: 32, mass: 7, hp: 100, colors: ['#8a828f', '#4a4350', '#c43a3a', '#2e2834'] },
   flyer: { w: 14, h: 10, mass: 0.6, hp: 20, colors: ['#5e4b66', '#2a2030', '#e05a4a', '#c9b4c2'] },
 };
 const ATTACK_STATES = ['windup', 'lunge', 'smashWindup', 'telegraph'];

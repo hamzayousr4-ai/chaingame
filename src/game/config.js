@@ -30,13 +30,14 @@ export const DEFAULTS = {
   wallJumpY: 345,       // px/s upward
   heroHP: 5,
   sliceDamage: 0.12,      // damage per px/s above slice threshold
-  impactThreshold: 220,   // px/s wall/ground impact before flung bodies take damage
-  impactDamage: 0.35,
-  bodyHitThreshold: 200,  // px/s relative speed for body-vs-body damage
-  bodyHitDamage: 0.3,
+  impactThreshold: 170,   // px/s wall/ground impact before flung bodies take damage
+  impactDamage: 0.45,
+  bodyHitThreshold: 150,  // px/s relative speed for body-vs-body damage
+  bodyHitDamage: 0.45,
   whiplashThreshold: 280, // px/s velocity removed by a tethered/anchored chain snap
   whiplashDamage: 0.5,
   diveSpeed: 330,
+  hookedLightness: 1.8,   // hooked enemies swing as if this many times lighter (only collisions hurt, so swinging must be easy)
   tetherTighten: 0.55,
   // --- impact feedback (all on the tuning panel) ---
   fxShake: 1.0,          // screen kick strength

@@ -95,7 +95,8 @@ export class World {
     if (this.impacts) this.impacts.reset();
     this.timeScale = 1;
     this.slowmo = { k: 0, budget: CFG.slowmoMax, linger: 0, active: false };
-    this.abilities = { tether: L.mode !== 'keep' };
+    this.abilities = { tether: true };
+    this.yankMul = 1;
     this.setChainBonus(0);
     this.camera.snap(this);
   }
@@ -439,8 +440,13 @@ export class World {
   }
 
   // meta: { speed, source: 'chain' | 'hero' | 'body', material }
+  // ONLY COLLISIONS HURT: the scythe itself (slice, stab) and the chain's
+  // whip deal no damage. They still knock back, stun, interrupt and give full
+  // feedback; the damage comes when what you moved hits stone, spikes or another body.
   damage(e, dmg, x, y, dx, dy, kind, meta = {}) {
-    if (e.dead || dmg < 0.5) return;
+    const harmless = kind === 'slice' || kind === 'stab' || kind === 'whip';
+    if (e.dead || (!harmless && dmg < 0.5)) return;
+    if (harmless) { e.flash = 0.08; e.interrupt(); this.impacts.hit({ kind, x, y, nx: dx, ny: dy, speed: meta.speed, mass: e.body.mass, moverMass: meta.moverMass, dmg: Math.min(dmg, 30), target: e, source: meta.source, colors: e.colors }); return; }
     e.hp -= dmg;
     e.flash = 0.1;
     e.hurtT = 0.22;

@@ -74,6 +74,8 @@ export class Chain {
     if (e.kind === 'static') return 0;
     if (e.kind === 'hero' && (this.state === 'stowed' || this.state === 'retract')) return 0; // hero reels the chain in
     if (e.kind === 'hero' && this.state === 'out' && e.body.onGround) return e.body.invMass * 0.25; // planted feet
+    // hooked enemies are easy to swing: in this game the swing is the attack
+    if (e.kind === 'body' && e.ref && e.ref.type) return e.body.invMass * CFG.hookedLightness;
     return e.body.invMass;
   }
   applyEnd(e, dx, dy, dt) {
@@ -208,7 +210,7 @@ export class Chain {
       return;
     }
     if (this.state === 'hooked' || this.state === 'out') hero.yankPose = 0.16;
-    const Y = CFG.yankStrength;
+    const Y = CFG.yankStrength * (w.yankMul || 1);
     if (this.state === 'hooked') {
       this.yankCD = CFG.yankCooldown;
       const pts = this.points();

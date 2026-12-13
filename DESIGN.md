@@ -174,6 +174,25 @@ Driven by the audit in [AUDIT.md](AUDIT.md): the game felt like a test room. Mai
 - The chain is now drawn at the world's pixel size, in the same dark iron as the ring chains, lanterns and gates: chunky 7x5 links with a slot hole and 7x2 edge-on links, lit only by the moon, with no outline and no white. The fine, bright version looked pasted on top of the scene.
 - No UI labels over enemies. The "!" when an enemy notices you, and the "interrupted" text, are gone. The cues now live in the world: noticing is the eyes flaring with a turn and a short sound; an interrupt is the stagger pose, a spark ring, a short freeze and its own sound.
 
+### v0.8: only collisions hurt
+- The scythe (slice, stab) and the chain's whip deal **no damage**. They knock back, stun, interrupt and give full hit feedback. Damage only comes from collisions: walls and floors (`impactThreshold` 170, `impactDamage` 0.45), other bodies (`bodyHitThreshold` 150, `bodyHitDamage` 0.45), spikes, falling cages and dives.
+- **Easier to swing:** hooked enemies weigh `hookedLightness` (1.8x) less on the chain. Brute HP is down from 160 to 100.
+- **The tether is available from the start.** The Iron Grip relic now makes your yank 35% stronger.
+- Bot check: every area still clears, and the bot now takes some damage (before it took none).
+
+### NEXT SESSION (handoff, agreed with the user)
+1. **Plant your own anchors:**
+   - A throw that hits stone (rather than an enemy or ring) sticks there.
+   - It becomes an anchor exactly like a ring (`chain.hook` with a static end at the hit point): swing from it, and tether enemies to it.
+   - Recall: let go plus right click pulls it free.
+   - Only one planted anchor at a time.
+   - Show a small embedded blade at the point.
+   - Check `chain.contacts` (flight hitting a static solid) and the wrap logic.
+   - Test: swing from a planted anchor across the chasm and up the shaft.
+2. **Tether as the core verb:** already unlocked. Add a hint early in the Outer Yard. Check that a hooked enemy can be tethered to a planted anchor, a ring or another enemy, and that flinging one drags the other.
+3. **Chain-aware enemies, only slightly:** at most one new type, the **Chainbreaker**, a grunt variant that grabs your chain when hooked and pulls back (a tug of war). Yank at the right moment to win and fling it. Place one in the Well and one in the Hall.
+4. Then: retune encounter difficulty after a human run, and add hints for the new verbs.
+
 **Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `impact.js` (impact director), `levels/` (level data), `director.js` (the keep's encounter loop), `render/` (`scene.js` level art built from data + backdrop, `enemyArt.js`, `chainArt.js`, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).

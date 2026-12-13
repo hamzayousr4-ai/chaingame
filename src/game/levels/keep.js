@@ -175,13 +175,13 @@ export function buildKeep() {
     hints: [
       { id: 'move', zone: { x: 16, y: 400, w: 130, h: 100 }, kbm: 'A D move   W jump   S fall faster', pad: 'stick move   A jump' },
       { id: 'chain', zone: { x: 150, y: 360, w: 242, h: 140 }, kbm: 'left click throw the chain   hold to stay hooked', pad: 'RT throw the chain   hold to stay hooked' },
-      { id: 'yank', event: 'hookEnemy', kbm: 'shift yank   or swing them into stone', pad: 'RB yank   or swing them into stone' },
+      { id: 'yank', event: 'hookEnemy', kbm: 'the blade only stuns: swing or yank them into stone', pad: 'the blade only stuns: swing or yank them into stone' },
       { id: 'chasm', zone: { x: 470, y: 400, w: 90, h: 100 }, kbm: 'from the step, hook the ring and swing across', pad: 'from the step, hook the ring and swing across' },
       { id: 'slow', zone: { x: 600, y: 236, w: 280, h: 264 }, kbm: 'in the air, hold right click to slow time', pad: 'in the air, hold LT to slow time' },
       { id: 'cage', zone: { x: 660, y: 380, w: 140, h: 120 }, kbm: 'hook a cage and yank to drop it on them', pad: 'hook a cage and yank to drop it on them' },
       { id: 'crack', zone: { x: 1000, y: 400, w: 100, h: 100 }, kbm: 'cracked stone breaks under something heavy', pad: 'cracked stone breaks under something heavy' },
       { id: 'climb', zone: { x: 900, y: 300, w: 200, h: 200 }, after: 'C', kbm: 'hold into a wall to slide   jump to kick off', pad: 'hold into a wall to slide   jump to kick off' },
-      { id: 'tether', event: 'relic:grip', kbm: 'E tether   link what you hooked to something else', pad: 'LB tether   link what you hooked to something else' },
+      { id: 'tether', zone: { x: 408, y: 236, w: 150, h: 264 }, kbm: 'E tether   link what you hooked to something else', pad: 'LB tether   link what you hooked to something else' },
     ],
     decor: {
       banners: [{ x: 100, y: 250, h: 34 }, { x: 352, y: 250, h: 30 }, { x: 470, y: 236, h: 34 }, { x: 846, y: 236, h: 30 },
