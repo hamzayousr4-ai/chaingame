@@ -31,6 +31,10 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 // Dithered blend of a colour into an area, k(x,y) in 0..1. Transparent pixels stay transparent.
 function tint(g, x0, y0, w, h, color, kfn) {
+  // world coords in, applied per canvas pixel (the level canvas is 2x)
+  const R = g.__R || 1;
+  x0 *= R; y0 *= R; w *= R; h *= R;
+  const kw = kfn; kfn = (x, y) => kw(x / R, y / R);
   x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
   w = Math.min(g.canvas.width - x0, Math.floor(w)); h = Math.min(g.canvas.height - y0, Math.floor(h));
   if (w <= 0 || h <= 0) return;
@@ -40,8 +44,8 @@ function tint(g, x0, y0, w, h, color, kfn) {
     if (img.data[p + 3] === 0) continue;
     const k = kfn(x + x0, y + y0);
     if (k <= 0) continue;
-    const bayer = BAYER[(y & 3) * 4 + (x & 3)] / 16;
-    const kk = k > bayer * 0.6 + 0.2 ? Math.min(1, k * 1.2) : k * 0.5;
+    // smooth, stepped shading (6 levels): reads as light falling off, not as a dither pattern
+    const kk = Math.round(Math.min(1, k) * 6) / 6;
     img.data[p] += (c[0] - img.data[p]) * kk; img.data[p + 1] += (c[1] - img.data[p + 1]) * kk; img.data[p + 2] += (c[2] - img.data[p + 2]) * kk;
   }
   g.putImageData(img, x0, y0);
@@ -89,9 +93,35 @@ export class Scene {
   // ---------------- level stone + static decor ----------------
   buildLevel(world) {
     const L = world.level;
-    const c = canvas(L.w, L.h), g = c.getContext('2d', { willReadFrequently: true });
+    // Built at 2x (same pixel density as the characters): shapes are laid out
+    // in world pixels, then a fine pass adds half-pixel detail (H).
+    const R = 2;
+    const c = canvas(L.w * R, L.h * R), g = c.getContext('2d', { willReadFrequently: true });
+    g.__R = R; g.setTransform(R, 0, 0, R, 0, 0);
     const rnd = seeded(11);
     const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
+    const H = (x, y, col, w = 0.5, h = 0.5) => { g.fillStyle = col; g.fillRect(Math.round(x * 2) / 2, Math.round(y * 2) / 2, w, h); };
+    // texture a rectangle in half-pixels: grain, pits and lit specks
+    // shape a brick's face the way a pixel artist would: a lit upper-left
+    // shoulder, a shadowed lower-right, then one or two deliberate marks
+    // (a chip, a pitted patch, a hairline) instead of noise
+    const lift = (hexc, d) => { const v = hex(hexc).map((q) => Math.max(0, Math.min(255, q + d))); return `rgb(${v[0]},${v[1]},${v[2]})`; };
+    const grain = (x0, y0, w, h, base) => {
+      const lit = lift(base, 12), shade = lift(base, -10);
+      H(x0 + 0.5, y0 + 0.5, lit, Math.max(0.5, w * 0.55), 0.5);
+      H(x0 + 0.5, y0 + 1, lit, Math.max(0.5, w * 0.25), 0.5);
+      H(x0 + 0.5, y0 + 0.5, lit, 0.5, Math.max(0.5, h * 0.5));
+      H(x0 + w * 0.45, y0 + h - 1, shade, w * 0.55 - 0.5, 0.5);
+      H(x0 + w - 1, y0 + h * 0.4, shade, 0.5, h * 0.6 - 0.5);
+      const marks = rnd() < 0.5 ? 1 : 2;
+      for (let m = 0; m < marks; m++) {
+        const r = rnd(), mx = x0 + 1 + rnd() * Math.max(0.5, w - 2.5), my = y0 + 1 + rnd() * Math.max(0.5, h - 2.5);
+        if (r < 0.35) { H(mx, my, SC.mortar, 1, 0.5); H(mx + 0.5, my + 0.5, SC.stoneD); H(mx, my - 0.5, lit); }          // chip
+        else if (r < 0.65) { H(mx, my, shade); H(mx + 1, my + 0.5, shade); H(mx + 0.5, my + 1, shade); H(mx + 0.5, my, lit); } // pits
+        else if (r < 0.85) { let cx = mx; for (let k = 0; k < 4; k++) { H(cx, my + k * 0.5, SC.mortar); cx += rnd() < 0.5 ? 0.5 : 0; } } // hairline
+        else { H(mx, my, SC.stoneT, 1, 0.5); }                                                                              // a bright fleck
+      }
+    };
     const solids = L.solids.filter((s) => s.mat !== 'bound');
     const solidAt = (x, y, except) => solids.some((s) => s !== except && x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h);
 
@@ -110,17 +140,24 @@ export class Scene {
             if (roll < 0.025) { P(bx0, by0, '#0c0811', bx1 - bx0, by1 - by0); P(bx0, by0, SC.stoneD, bx1 - bx0, 1); }
             else {
               const tone = roll < 0.3 ? SC.stone : roll < 0.55 ? SC.speck : roll < 0.8 ? SC.stoneD : roll < 0.9 ? '#251c2d' : SC.stone;
-              P(bx0, by0, tone, bx1 - bx0, by1 - by0);
-              if (rnd() < 0.7) P(bx0, by0, SC.stoneL, bx1 - bx0 - (rnd() < 0.5 ? 1 : 0), 1);
-              if (rnd() < 0.45) P(bx0, by0, SC.stoneL, 1, by1 - by0);
-              P(bx0, by1 - 1, SC.stoneD, bx1 - bx0, 1);
+              // the brick fills half the mortar gap, so mortar is a fine 1-pixel line
+              g.fillStyle = tone; g.fillRect(bx0, by0, bx1 - bx0 + 0.5, by1 - by0 + 0.5);
+              grain(bx0, by0, bx1 - bx0 + 0.5, by1 - by0 + 0.5, tone);
+              // worn, rounded edges: half-pixel lit top and left, shadowed bottom and right
+              if (rnd() < 0.8) H(bx0 + 0.5, by0, SC.stoneL, bx1 - bx0 - 0.5 - (rnd() < 0.4 ? 1 : 0), 0.5);
+              if (rnd() < 0.5) H(bx0, by0 + 0.5, SC.stoneL, 0.5, by1 - by0 - 0.5);
+              if (rnd() < 0.35) H(bx0 + 0.5, by0, SC.stoneT, 1 + rnd() * 2, 0.5);
+              H(bx0 + 0.5, by1, SC.stoneD, bx1 - bx0, 0.5);
+              H(bx1, by0 + 0.5, SC.stoneD, 0.5, by1 - by0);
+              if (rnd() < 0.3) H(bx0, by0, SC.mortar); if (rnd() < 0.3) H(bx1, by1, SC.mortar);
               if (rnd() < 0.35) P(bx0 + 1 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 2)), by0 + 1 + Math.floor(rnd() * Math.max(1, by1 - by0 - 2)), SC.speck);
               if (rnd() < 0.25) P(bx1 - 1, by0, SC.mortar);
               if (rnd() < 0.12) {
                 let cx = bx0 + 2 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 4)); const cy = by0 + 1;
                 for (let k = 0; k < by1 - by0 - 1; k++) { P(cx, cy + k, SC.mortar); if (rnd() < 0.5) cx += rnd() < 0.5 ? 1 : -1; }
               }
-              if (rnd() < 0.06) P(bx0 + 1, by0 + 1, SC.stoneH);
+              if (rnd() < 0.06) H(bx0 + 1, by0 + 1, SC.stoneH, 1, 0.5);
+              if (rnd() < 0.08) { const mx = bx0 + 1 + rnd() * Math.max(1, bx1 - bx0 - 3); H(mx, by1 - 1, '#2f3a2e', 1.5, 0.5); H(mx + 0.5, by1 - 1.5, '#3e4a3a'); }   // a fleck of moss
             }
           }
           x += bwi;
@@ -128,10 +165,10 @@ export class Scene {
       }
     };
     const tuft = (x, y) => {
-      const n = 2 + Math.floor(rnd() * 3);
+      const n = 3 + Math.floor(rnd() * 4);
       for (let i = 0; i < n; i++) {
-        const hgt = 2 + Math.floor(rnd() * 3), lean = rnd() < 0.5 ? -1 : 1;
-        for (let k = 0; k < hgt; k++) P(x + i * 2 - n + (k > hgt / 2 ? lean : 0), y - 1 - k, k > hgt - 2 ? SC.grass : SC.grassD);
+        const hgt = 2 + Math.floor(rnd() * 4), lean = (rnd() - 0.5) * 0.6, bx = x + i - n / 2 + rnd() * 0.5;
+        for (let k = 0; k < hgt * 2; k++) H(bx + lean * k, y - 0.5 - k * 0.5, k > hgt * 2 - 3 ? SC.grass : SC.grassD);
       }
     };
     const trim = (x0, x1, y) => {
@@ -143,7 +180,7 @@ export class Scene {
     };
     const ivy = (x0, x1, y, hang) => {
       for (let x = x0; x < x1; x++) {
-        if (rnd() < 0.45) P(x, y - 1 - Math.floor(rnd() * 2), rnd() > 0.5 ? SC.ivy : SC.ivyL);
+        if (rnd() < 0.55) { const yy = y - 0.5 - Math.floor(rnd() * 3) * 0.5; H(x, yy, rnd() > 0.5 ? SC.ivy : SC.ivyL); H(x + 0.5, yy + 0.5, SC.leaf); }
         if (hang && rnd() < 0.12) {
           const n = 3 + Math.floor(rnd() * hang);
           for (let k = 0; k < n; k++) P(x + (k % 3 === 2 ? 1 : 0), y + k, k % 2 ? SC.ivyL : SC.ivy);
@@ -154,8 +191,8 @@ export class Scene {
     const vine = (fx, fy, n) => {
       let vx = fx;
       for (let j = 0; j < n; j++) {
-        P(vx, fy + j, j % 3 ? SC.ivy : SC.ivyL);
-        if (rnd() < 0.3) P(vx + (rnd() < 0.5 ? -1 : 1), fy + j, SC.leaf);
+        H(vx, fy + j, j % 3 ? SC.ivy : SC.ivyL, 0.5, 1); H(vx + 0.5, fy + j + 0.5, SC.ivyL);
+        if (rnd() < 0.4) { const lx = vx + (rnd() < 0.5 ? -1 : 1); H(lx, fy + j, SC.leaf, 1, 0.5); H(lx + 0.5, fy + j - 0.5, '#5a4a62'); }
         if (rnd() < 0.15) vx += rnd() < 0.5 ? -1 : 1;
       }
     };
@@ -197,6 +234,9 @@ export class Scene {
       if (topOpen) {
         P(x0, s.y, SC.stoneT, x1 - x0, 1);
         P(x0, s.y + 1, SC.stoneL, x1 - x0, 1);
+        H(x0, s.y, SC.stoneH, x1 - x0, 0.5);
+        for (let x = x0; x < x1; x += 0.5) { const r = rnd(); if (r < 0.12) H(x, s.y + 0.5, SC.stoneD); else if (r < 0.18) H(x, s.y - 0.5, SC.stoneL); }
+        for (let i = 0; i < (x1 - x0) / 10; i++) { const px = x0 + rnd() * (x1 - x0); H(px, s.y - 0.5, SC.stoneT, 1, 0.5); H(px + 0.5, s.y - 1, SC.stoneL); }
         for (let x = x0; x < x1; x++) { if (rnd() > 0.8) P(x, s.y + 2, SC.stoneL); if (rnd() > 0.93) P(x, s.y - 1, SC.stoneT, 1 + Math.floor(rnd() * 3), 1); }
         for (let x = x0 + 3; x < x1 - 3; x += 9 + Math.floor(rnd() * 20)) if (rnd() < 0.6) tuft(x, s.y);
         ivy(x0 + 2, x1 - 2, s.y, 0);
@@ -284,6 +324,7 @@ export class Scene {
         vine(fx, Math.max(0, s.y) + Math.floor(rnd() * Math.max(1, Math.min(L.h, s.y + s.h) - Math.max(0, s.y) - 30)), 10 + Math.floor(rnd() * 26));
       }
     }
+    g.setTransform(1, 0, 0, 1, 0, 0);
     this.level = c;
 
     // foreground foliage clusters (world space, drawn over entities)
@@ -325,7 +366,7 @@ export class Scene {
     // only the visible part of the level canvas
     const sx = Math.max(0, Math.floor(cam.x) - 2), sy = Math.max(0, Math.floor(cam.y) - 2);
     const sw = Math.min(L.w - sx, VW + 6), sh = Math.min(L.h - sy, VH + 6);
-    g.drawImage(this.level, sx, sy, sw, sh, sx, sy, sw, sh);
+    g.drawImage(this.level, sx * 2, sy * 2, sw * 2, sh * 2, sx, sy, sw, sh);
     this.drawAnimatedDecor(g, world, t, cam);
   }
 
@@ -366,7 +407,7 @@ export class Scene {
     for (const b of world.breakables) {
       if (b.broken || !vis(b.x, b.y)) continue;
       if (!b.art) b.art = this.crackedArt(b);
-      g.drawImage(b.art, b.x, b.y);
+      g.drawImage(b.art, b.x, b.y, b.w, b.h);
       if (b.shake > 0) P(b.x, b.y, 'rgba(255,240,230,0.25)', b.w, b.h);
     }
     // portcullis gates: iron bars sliding up into the stone above
@@ -409,7 +450,8 @@ export class Scene {
   }
 
   crackedArt(b) {
-    const c = canvas(b.w, b.h), g = c.getContext('2d');
+    const c = canvas(b.w * 2, b.h * 2), g = c.getContext('2d');
+    g.setTransform(2, 0, 0, 2, 0, 0);
     const rnd = seeded(b.x * 7 + b.y);
     const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
     P(0, 0, SC.mortar, b.w, b.h);
@@ -419,10 +461,10 @@ export class Scene {
     }
     // a big jagged crack with pale dust in it: reads as "this will give"
     let x = Math.floor(b.w / 2);
-    for (let y = 2; y < b.h - 2; y++) {
-      x += rnd() < 0.33 ? -1 : rnd() < 0.5 ? 1 : 0; x = Math.max(2, Math.min(b.w - 3, x));
-      P(x, y, '#050307'); P(x + 1, y, '#8e7a8c');
-      if (rnd() < 0.12) { const dir = rnd() < 0.5 ? -1 : 1; for (let k = 1; k < 4; k++) P(x + dir * k, y + k, '#050307'); }
+    for (let y = 2; y < b.h - 2; y += 0.5) {
+      x += rnd() < 0.3 ? -0.5 : rnd() < 0.45 ? 0.5 : 0; x = Math.max(2, Math.min(b.w - 3, x));
+      P(x, y, '#050307', 0.5, 0.5); P(x + 0.5, y, '#8e7a8c', 0.5, 0.5);
+      if (rnd() < 0.06) { const dir = rnd() < 0.5 ? -0.5 : 0.5; for (let k = 1; k < 6; k++) P(x + dir * k, y + k * 0.5, '#050307', 0.5, 0.5); }
     }
     return c;
   }

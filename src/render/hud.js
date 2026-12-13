@@ -18,7 +18,8 @@ const F = {
   "'": '010010000000000', '/': '001001010100100', ' ': '000000000000000',
 };
 
-export function textWidth(str, s = 1) { return str.length * 4 * s - s; }
+const WIDE = { W: '1000110001101011010101010', M: '1000111011101011000110001' };
+export function textWidth(str, s = 1) { let n = 0; for (const ch of str.toUpperCase()) n += WIDE[ch] ? 6 : 4; return n * s - s; }
 
 export function drawText(g, str, x, y, color, s = 1, shadow = '#0b0810') {
   str = str.toUpperCase();
@@ -26,6 +27,11 @@ export function drawText(g, str, x, y, color, s = 1, shadow = '#0b0810') {
     g.fillStyle = col;
     let cx = ox;
     for (const ch of str) {
+      if (WIDE[ch]) {
+        const gw = WIDE[ch];
+        for (let i = 0; i < 25; i++) if (gw[i] === '1') g.fillRect(cx + (i % 5) * s, oy + Math.floor(i / 5) * s, s, s);
+        cx += 6 * s; continue;
+      }
       const gl = F[ch] || F[' '];
       for (let i = 0; i < 15; i++) if (gl[i] === '1') g.fillRect(cx + (i % 3) * s, oy + Math.floor(i / 3) * s, s, s);
       cx += 4 * s;
