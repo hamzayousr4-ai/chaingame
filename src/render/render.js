@@ -138,6 +138,19 @@ export class Renderer {
         g.fillStyle = stone.mortar;
         let cx = s.x + 7, cy = s.y + 30;
         for (let i = 0; i < 14; i++) { g.fillRect(cx, cy, 1, 1); cy++; cx += rnd() > 0.5 ? 1 : -1; }
+        // jagged broken base
+        const by = s.y + s.h;
+        for (let x = s.x; x < s.x + s.w; x++) {
+          const d = Math.floor(rnd() * 4);
+          g.fillStyle = stone.base; g.fillRect(x, by, 1, d);
+          g.fillStyle = stone.dark; g.fillRect(x, by + d, 1, 1);
+        }
+        // rubble from the missing base, on the floor below
+        for (let i = 0; i < 9; i++) {
+          const rx = s.x - 8 + Math.floor(rnd() * (s.w + 16)), rw = 2 + Math.floor(rnd() * 4), rh = 1 + Math.floor(rnd() * 3);
+          g.fillStyle = rnd() > 0.5 ? stone.base : stone.speck; g.fillRect(rx, GROUND_Y - rh, rw, rh);
+          g.fillStyle = stone.light; g.fillRect(rx, GROUND_Y - rh, rw, 1);
+        }
       }
     }
     // spike pit
@@ -158,6 +171,7 @@ export class Renderer {
     const g = this.g;
     if (!this.bg) this.buildBackground();
     if (!this.static) this.buildStatic(world);
+    this.world = world;
     const cam = world.camera;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(this.bg, 0, 0);
@@ -223,42 +237,58 @@ export class Renderer {
     const b = e.body;
     const flash = e.flash > 0;
     if (e.type === 'grunt') {
+      if (!this.gc) { this.gc = document.createElement('canvas'); this.gc.width = 16; this.gc.height = 16; this.gcg = this.gc.getContext('2d'); }
+      const gg = this.gcg; gg.clearRect(0, 0, 16, 16);
       const lean = e.state === 'windup' ? -1 : e.state === 'lunge' ? 1 : 0;
-      const frame = Math.abs(b.vx) > 10 && b.onGround ? Math.floor(e.anim * 8) % 2 : 0;
-      const ox = Math.round(b.x - 5), oy = Math.round(b.y + b.hh - 14);
+      const moving = Math.abs(b.vx) > 10 && b.onGround;
+      const frame = moving ? Math.floor(e.anim * 8) % 2 : 0;
+      const crouch = e.state === 'getup' || e.state === 'dodge' || (e.state === 'windup' && Math.floor(e.anim * 10) % 2) ? 2 : 0;
       for (const [x, y, c] of GRUNT_PX[frame]) {
         const xx = e.facing > 0 ? x : 9 - x;
         const shift = y < 6 ? lean * e.facing : 0;
         let col = flash ? '#ffffff' : c;
-        if (!flash && c === '#e0483f' && e.state === 'windup' && Math.floor(time * 20) % 2) col = '#ffd0a0';
-        this.px(ox + xx + shift, oy + y, col);
+        if (!flash && c === '#ff5a48' && e.state === 'windup' && Math.floor(time * 20) % 2) col = '#ffd0a0';
+        if (!flash && e.state === 'circle' && c === '#ff5a48') col = '#b8473f';
+        gg.fillStyle = col; gg.fillRect(3 + xx + shift, 2 + y + (y < 10 ? crouch : 0), 1, 1);
       }
+      const g = this.g;
+      if (e.state === 'down') {
+        // knocked flat: rotate the sprite 90 degrees onto the ground
+        g.save(); g.translate(Math.round(b.x), Math.round(b.y + b.hh) - 4); g.rotate(e.downSide > 0 ? Math.PI / 2 : -Math.PI / 2);
+        g.drawImage(this.gc, -8, -8); g.restore();
+      } else g.drawImage(this.gc, Math.round(b.x - 8), Math.round(b.y + b.hh - 16));
+      const ox = Math.round(b.x - 5), oy = Math.round(b.y + b.hh - 14);
       if (e.state === 'lunge') {
         for (let i = 0; i < 5; i++) this.px(ox + (e.facing > 0 ? 10 + i : -1 - i), oy + 4 + Math.abs(i - 2), '#e8dccb');
       }
     } else if (e.type === 'brute') {
-      const x = Math.round(b.x - 11), y = Math.round(b.y - 13);
+      const stag = e.staggered;
+      const x = Math.round(b.x - 11), y = Math.round(b.y - 13) + (stag ? 3 : 0);
       const f = e.facing;
       const W2 = (dx, dy, w, h, c) => this.px(f > 0 ? x + dx : x + 22 - dx - w, y + dy, flash ? '#ffffff' : c, w, h);
-      const shake = e.state === 'windup' ? (Math.floor(time * 30) % 2) : 0;
+      const shake = e.state === 'windup' || e.state === 'smashWindup' ? (Math.floor(time * 30) % 2) : 0;
       const lean = e.state === 'charge' ? 2 : 0;
       const step = Math.abs(b.vx) > 10 ? Math.floor(e.anim * 6) % 2 : 0;
-      W2(4, 18, 6, 6 + step, '#3f3a42'); W2(13, 18, 6, 7 - step, '#3f3a42');
-      W2(3, 24, 7, 2, '#2a2428'); W2(12, 24, 7, 2, '#2a2428');
+      W2(4, 18, 6, (stag ? 3 : 6) + step, '#3f3a42'); W2(13, 18, 6, (stag ? 4 : 7) - step, '#3f3a42');
+      W2(3, stag ? 21 : 24, 7, 2, '#2a2428'); W2(12, stag ? 22 : 24, 7, 2, '#2a2428');
       W2(2 + lean + shake, 6, 18, 13, '#6d6670');
       W2(2 + lean + shake, 6, 18, 1, '#8a8290');
       W2(2 + lean + shake, 11, 18, 1, '#57505a');
-      W2(4 + lean + shake, 8, 1, 1, '#b0a8b4'); W2(17 + lean + shake, 8, 1, 1, '#b0a8b4');
-      W2(0 + lean, 7, 4, 11, '#57505a'); W2(18 + lean, 7, 4, 11, '#57505a');
-      W2(17 + lean * 2, 15, 5, 5, '#3f3a42');
+      // armoured front: a heavy lighter plate on the side it faces (opens when staggered)
+      if (!stag) { W2(16 + lean + shake, 5, 5, 15, '#9a929e'); W2(16 + lean + shake, 5, 5, 1, '#c9c2c8'); W2(20 + lean + shake, 6, 1, 13, '#57505a'); }
+      else if (Math.floor(time * 8) % 2) { W2(17, 9, 2, 1, '#ffd0a0'); W2(15, 12, 1, 2, '#ffd0a0'); }
+      W2(4 + lean + shake, 8, 1, 1, '#b0a8b4'); W2(13 + lean + shake, 8, 1, 1, '#b0a8b4');
+      W2(0 + lean, 7, 4, 11, '#57505a');
+      if (e.state === 'smashWindup') W2(14, -6, 5, 12, '#57505a');
+      else if (e.state === 'smash') W2(20, 14, 8, 6, '#3f3a42');
+      else W2(18 + lean, 7, 4, 11, '#57505a');
       W2(9 + lean * 2 + shake, 0, 9, 7, '#57505a');
       W2(9 + lean * 2 + shake, 0, 9, 1, '#8a8290');
-      const eye = e.state === 'windup' || e.state === 'charge' ? (Math.floor(time * 20) % 2 ? '#ffd0a0' : '#ff5a48') : '#c43a3a';
+      const eye = e.state === 'windup' || e.state === 'charge' || e.state === 'smashWindup' ? (Math.floor(time * 20) % 2 ? '#ffd0a0' : '#ff5a48') : stag ? '#5a3036' : '#c43a3a';
       W2(13 + lean * 2 + shake, 3, 4, 1, eye);
-      // hp bar when hurt
       if (e.hp < e.maxHp) {
         const w = Math.max(0, Math.round((e.hp / e.maxHp) * 20));
-        this.px(x + 1, y - 4, '#1a1319', 20, 2); this.px(x + 1, y - 4, '#a8323a', w, 2);
+        this.px(x + 1, y - 4, '#1a1319', 20, 2); this.px(x + 1, y - 4, stag ? '#f2a65a' : '#a8323a', w, 2);
       }
     } else {
       const x = Math.round(b.x), y = Math.round(b.y);
@@ -279,40 +309,66 @@ export class Renderer {
     void world;
   }
 
-  drawHero(hero, time) {
-    const b = hero.body;
-    if (hero.inv > 0 && !hero.dead && Math.floor(time * 14) % 2 === 0) return;
-    const f = hero.facing;
-    const ox = Math.round(b.x - 7), oy = Math.round(b.y + b.hh - 24);
-    const white = hero.hurtFlash > 0.15;
-    const P = (x, y, c, w = 1, h = 1) => this.px(f > 0 ? ox + x : ox + 13 - x - w + 1, oy + y, white ? '#ffffff' : c, w, h);
-    // scarf tail behind
-    for (let i = 1; i < hero.scarf.length; i++) {
-      const s = hero.scarf[i];
-      this.px(Math.round(s.x), Math.round(s.y), i < 3 ? PAL.scarf : PAL.scarfS, i < 2 ? 2 : 1, 1);
-    }
-    // legs
-    const ground = b.onGround;
-    const ph = hero.runPhase;
+  // The hero is drawn into a small offscreen sprite, then composited with a
+  // shear (lean) and scale (squash/stretch) anchored at the feet.
+  heroSprite(hero, white) {
+    if (!this.hc) { this.hc = document.createElement('canvas'); this.hc.width = 24; this.hc.height = 30; this.hcg = this.hc.getContext('2d'); }
+    const g = this.hcg, b = hero.body, f = hero.facing;
+    g.clearRect(0, 0, 24, 30);
+    const ox = 5, oy = 4;
+    const P = (x, y, c, w = 1, h = 1) => { g.fillStyle = white ? (white === true ? '#ffffff' : white) : c; g.fillRect(f > 0 ? ox + x : ox + 14 - x - w, oy + y, w, h); };
+    const ground = b.onGround, ph = hero.runPhase;
     const running = ground && Math.abs(b.vx) > 20;
-    const legs = [[5, 0], [8, Math.PI]];
-    for (const [hx, off] of legs) {
+    const swinging = !ground && hero.world.chain.state === 'hooked' && hero.world.chain.heroAttached;
+    for (const [hx, off] of [[5, 0], [8, Math.PI]]) {
       let fx = hx, fy = 23;
-      if (hero.dead) { fx = hx + (off ? 2 : -1); }
+      if (hero.dead) fx = hx + (off ? 2 : -1);
       else if (running) { fx = hx + Math.sin(ph + off) * 3.2; fy = 23 - Math.max(0, -Math.cos(ph + off)) * 2.5; }
+      else if (hero.fastFall) { fx = hx + (off ? 0.5 : -0.5); fy = 22; }
+      else if (swinging) { const trailX = -Math.sign(b.vx * f) * 1.5; fx = hx + trailX + (off ? 1 : -1); fy = 23; }
       else if (!ground) { fx = hx + (off ? 1.5 : -1); fy = b.vy < 0 ? 20 + (off ? 0 : 1) : 22; }
       else fx = hx + (off ? 1 : -1);
-      const back = off !== 0;
-      const col = back ? PAL.pantsS : PAL.pants;
+      const col = off ? PAL.pantsS : PAL.pants;
       for (let y = 15; y <= Math.round(fy) - 3; y++) {
         const t = (y - 15) / Math.max(1, fy - 18);
-        const x = Math.round(hx + (fx - hx) * t);
-        P(x - 1, y, col, 3, 1);
+        P(Math.round(hx + (fx - hx) * t) - 1, y, col, 3, 1);
       }
       const bx = Math.round(fx), by = Math.round(fy);
       P(bx - 1, by - 2, PAL.bootL, 4, 1); P(bx - 1, by - 1, PAL.boot, 4, 2);
     }
     for (const [x, y, c] of HERO_PX) P(x, y, c);
+    // arm reaching up the rope while swinging / out toward a throw
+    if (swinging || hero.throwPose > 0) for (let i = 0; i < 3; i++) P(11 + (i > 0 ? 1 : 0), 11 - i, PAL.glove);
+    return this.hc;
+  }
+
+  drawHero(hero, time) {
+    const b = hero.body, g = this.g;
+    const footX = Math.round(b.x), footY = Math.round(b.y + b.hh);
+    const cam = this.world.camera;
+    const blink = hero.inv > 0 && !hero.dead && Math.floor(time * 14) % 2 === 0;
+    // scarf tail behind
+    for (let i = 1; i < hero.scarf.length; i++) {
+      const s = hero.scarf[i];
+      this.px(Math.round(s.x), Math.round(s.y), i < 3 ? PAL.scarf : PAL.scarfS, i < 2 ? 2 : 1, 1);
+    }
+    const sq = hero.squash, sy = 1 - sq, sx = 1 + sq * 0.6;
+    const draw = (spr, x, y, lean, alpha) => {
+      g.globalAlpha = alpha;
+      g.setTransform(sx, 0, -lean * sy, sy, x + cam.ox, y + cam.oy);
+      g.drawImage(spr, -12, -28);
+      g.setTransform(1, 0, 0, 1, cam.ox, cam.oy);
+      g.globalAlpha = 1;
+    };
+    // afterimages: tinted copies of the current pose at recent positions
+    if (hero.trail.length) {
+      const spr = this.heroSprite(hero, '#8f7f96');
+      hero.trail.forEach((t, i) => draw(spr, Math.round(t.x), Math.round(t.y + b.hh), t.lean, 0.1 + i * 0.07));
+    }
+    if (blink) return;
+    const spr = this.heroSprite(hero, hero.hurtFlash > 0.15);
+    draw(spr, footX, footY, hero.lean, 1);
+    if (hero.fastFall) { for (let i = 0; i < 3; i++) this.px(b.x - 4 + i * 4, b.y - 16 - i * 3, '#8f8896', 1, 4); }
     if (hero.launchGlow > 0) this.px(Math.round(b.x) - 1, Math.round(b.y) - 14, '#ffe9c4', 3, 1);
   }
 

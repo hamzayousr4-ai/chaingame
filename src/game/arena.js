@@ -14,8 +14,8 @@ export function buildArena() {
     // ledges: left-high, right-low
     { x: 36, y: 140, w: 92, h: 10, mat: 'ledge' },
     { x: 330, y: 182, w: 88, h: 10, mat: 'ledge' },
-    // central pillar
-    { x: 262, y: 124, w: 20, h: GROUND_Y - 124, mat: 'pillar' },
+    // central broken pillar: its base has crumbled away, leaving a gap to walk under
+    { x: 262, y: 124, w: 20, h: 74, mat: 'pillar' },
     // right wall
     { x: 448, y: -200, w: 80, h: GROUND_Y + 200, mat: 'wall' },
     // invisible bounds: left edge and a high ceiling

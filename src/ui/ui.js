@@ -28,17 +28,17 @@ export class UI {
         <div class="help-title">CONTROLS <span>H to hide</span></div>
         <div class="cols">
           <div><b>Keyboard + mouse</b>
-            <p>A / D move &middot; W / Space jump</p>
+            <p>A / D move &middot; W / Space jump &middot; <i>S</i> fast-fall</p>
             <p>Mouse aim &middot; hold <i>left click</i> launch</p>
             <p>let go to release &middot; <i>right click</i> reel / recall</p>
             <p><i>Shift</i> yank &middot; <i>E</i> tether</p></div>
           <div><b>Controller</b>
-            <p>L-stick move &middot; R-stick aim</p>
+            <p>L-stick move (down = fast-fall) &middot; R-stick aim</p>
             <p>hold <i>RT</i> launch &middot; let go to release</p>
             <p><i>LT</i> reel &middot; <i>RB</i> yank &middot; <i>LB</i> tether</p>
             <p><i>A</i> jump</p></div>
         </div>
-        <p class="tip">Hook the iron ring to swing. Yank at the top of a swing to launch. Hook a grunt, yank it, then fling it into walls, spikes or friends. Tether a charging brute to the ring.</p>
+        <p class="tip">Hook the ring to swing; reel in mid-air to zip up and vault. Yank at the top of a swing to launch. Fling grunts into walls, spikes or each other. Brutes' fronts are armoured: hit them from behind or above, or stagger them first.</p>
         <p class="tip dim">T tuning &middot; G debug view &middot; R restart</p>
       </div>
       <div class="start">

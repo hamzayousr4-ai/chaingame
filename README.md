@@ -13,10 +13,10 @@ or use the GitHub Pages build linked in the repo description.
 ## Controls
 | | Keyboard + mouse | Controller |
 |---|---|---|
-| Move / jump | A D / W or Space | Left stick / A |
+| Move / jump / fast-fall | A D / W or Space / S | Left stick / A / stick down |
 | Aim | Mouse | Right stick (light aim assist) |
 | Launch, hold, let go to release | Left mouse | RT |
-| Reel / recall | Right mouse | LT |
+| Reel / recall (in the air on the ring: zip + vault) | Right mouse | LT |
 | Yank | Shift | RB |
 | Tether | E (or middle mouse) | LB |
 | Tuning panel / debug / restart | T / G / R | View / – / Start |

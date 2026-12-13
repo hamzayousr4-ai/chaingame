@@ -26,7 +26,7 @@ class Crate {
   syncBox() { this.selfBox.x = this.body.x - 8; this.selfBox.y = this.body.y - 8; }
 }
 
-const NO_INPUT = { held: {}, pressed: {}, moveX: 0, device: 'kbm', aimStick: { active: false }, mouse: { x: 0, y: 0 } };
+const NO_INPUT = { held: {}, pressed: {}, moveX: 0, moveY: 0, device: 'kbm', aimStick: { active: false }, mouse: { x: 0, y: 0 } };
 
 export class World {
   constructor() {
@@ -57,11 +57,43 @@ export class World {
     this.kills = 0;
     this.markers = [];
     this.events = [];
+    this.attackers = new Set();  // enemies allowed to attack right now
+    this.divers = new Set();     // flyers allowed to dive right now
     this.debug = this.debug || false;
     this.banner = null;
   }
 
   solidsFor() { return this.staticSolids; }
+
+  // ---- attack director: only a few enemies may commit to an attack at once ----
+  maxAttackers() { return [1, 1, 1, 2, 2, 3][this.waves.current] || 2; }
+  requestToken(e) {
+    if (this.attackers.has(e)) return true;
+    for (const a of this.attackers) if (a.dead) this.attackers.delete(a);
+    if (this.attackers.size >= this.maxAttackers()) return false;
+    this.attackers.add(e);
+    return true;
+  }
+  requestDive(e) {
+    if (this.divers.has(e)) return true;
+    for (const a of this.divers) if (a.dead) this.divers.delete(a);
+    if (this.divers.size >= 1) return false;
+    this.divers.add(e);
+    return true;
+  }
+  releaseToken(e) { this.attackers.delete(e); this.divers.delete(e); }
+
+  // The static surface a body is standing on (or about to land on), if any.
+  platformUnder(b) {
+    let best = null;
+    for (const s of this.staticSolids) {
+      if (s.mat === 'bound') continue;
+      if (b.x + b.hw <= s.x || b.x - b.hw >= s.x + s.w) continue;
+      const gap = s.y - (b.y + b.hh);
+      if (gap >= -2 && gap < 40 && (!best || s.y < best.y)) best = s;
+    }
+    return best;
+  }
 
   hookables() {
     const out = [];
@@ -177,6 +209,7 @@ export class World {
   kill(e) {
     if (e.dead) return;
     e.dead = true;
+    this.releaseToken(e);
     const b = e.body;
     this.particles.debris(b.x, b.y, e.colors, e.type === 'brute' ? 26 : 12, e.type === 'brute' ? 220 : 170);
     this.particles.sparks(b.x, b.y, 0, -1, 10, 200);
@@ -245,23 +278,26 @@ export class World {
     const hbox = hb.box();
     for (const e of this.enemies) {
       if (e.dead) continue;
-      if (!overlapBox(hbox, e.body.box())) continue;
+      const touching = overlapBox(hbox, e.body.box());
       const sp = hb.speed();
-      // Dive attack: arrive fast from a swing, yank or fall.
-      if (!hb.onGround && sp > CFG.diveSpeed && hero.diveCD <= 0 && e.hitCD <= 0) {
-        const dmg = (sp - CFG.diveSpeed) * 0.3 + 8;
+      // Dive attack: arrive fast from a swing, yank, fall or fast-fall.
+      if (touching && !hb.onGround && sp > CFG.diveSpeed && hero.diveCD <= 0 && e.hitCD <= 0) {
+        let dmg = (sp - CFG.diveSpeed) * 0.3 + 8;
+        if (e.type === 'brute' && !e.staggered && hb.y > e.body.y - e.body.hh) dmg *= 0.4; // armour
         const k = hb.mass / (hb.mass + e.body.mass);
         e.body.vx += hb.vx * k * 0.9; e.body.vy += hb.vy * k * 0.5 - 80 * e.body.invMass;
         e.flung = true; e.stun = Math.max(e.stun, 0.5);
         e.hitCD = 0.25; hero.diveCD = 0.25; hero.inv = Math.max(hero.inv, 0.3);
         hb.vy = -260; hb.vx *= 0.4;
+        hero.squash = 0.2;
         this.damage(e, dmg, (hb.x + e.body.x) / 2, (hb.y + e.body.y) / 2, sign(hb.vx) || 1, 0.3, 'dive');
         continue;
       }
-      if (e.attackActive && e.stun <= 0 && !e.flung) {
-        const dir = sign(hb.x - e.body.x) || 1;
+      const ab = e.attackBox();
+      if (ab && overlapBox(hbox, ab) && e.stun <= 0 && !e.flung) {
+        const dir = sign(hb.x - e.body.x) || e.facing;
         hero.hurt(e.attackDamage(), dir);
-        if (e.type === 'flyer') { e.state = 'hover'; e.cd = 2.5; e.body.vy = -150; }
+        if (e.type === 'flyer') { e.state = 'hover'; e.cd = 2.5; e.body.vy = -150; this.releaseToken(e); }
       }
     }
   }

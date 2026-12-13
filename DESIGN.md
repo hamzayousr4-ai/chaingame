@@ -93,6 +93,15 @@ Changes made while building, after physics testing showed problems with the v0.1
 - **No spam.** Throws have a 0.5 s cooldown and the chain must be ~75% home before re-throwing. A stab damages the same enemy at most once per 1.2 s, and a quick tap's return trip doesn't slice. Mashing went from 75 to 10 damage per 2 s; damage should come from physics (flings, slams, swings), not clicking.
 - **Chain:** 150 px, head mass 1.05 (playtest: slightly heavier felt better).
 
+### v0.3: enemy behaviour + movement polish
+- **Attack director:** only a few enemies may wind up an attack at once (waves 1–3: 1, 4: 2, 5: 3; flyers: 1 diver). The rest circle at staggered distances and never wait over the spike pit.
+- **Grunts:** spread out, climb onto ledges (straight up from the edge, then step across), and jump the pit cleanly. From wave 2 they sometimes hop back from a thrown chain (12–33% by wave). After being flung they're knocked **down** and get back up (about 0.8 s, harmless). When hooked they dig in and pull away; they lose, because they're light.
+- **Brutes:** armoured front. Scythe hits from the front clang off and bounce the head. From behind or above: ×0.7. While **staggered** (wall, spikes, tether snap): ×1.25, the plate drops and the HP bar turns orange. They take 0.65 s to turn around, so getting behind them is a real opening. A close-range smash in front (2 damage) replaces walking into you.
+- **Flyers:** sidestep fast scythe swings. A flyer hooked mid-dive keeps its dive momentum and slams into the ground (usually lethal).
+- **Arena:** the pillar is now a broken pillar with a 40 px gap at its base. The solid version split the floor in two, and enemies could never cross.
+- **Hero movement:** lean into runs, along the rope while swinging, toward throws and away on yanks. Squash on landing, stretch on jumps, afterimages above ~430 px/s.
+- **New moves:** fast-fall (S / stick down in the air) for deliberate dive attacks. Zip: reel in the air while hooked to the ring to fly up fast, then vault over it. Reeling mid-swing speeds the swing up (a third of true angular-momentum gain). You can't reel past a corner the chain is wrapped on.
+
 **Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `render/` (placeholder art), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).

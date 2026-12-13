@@ -25,6 +25,13 @@ export class Hero {
     this.dead = false;
     this.hitsTaken = 0;
     this.diveCD = 0;
+    // presentation only: lean (shear), squash/stretch, pose timers, motion trail
+    this.lean = 0;
+    this.squash = 0;       // >0 squash (landing), <0 stretch (jump)
+    this.throwPose = 0;
+    this.yankPose = 0;
+    this.fastFall = false;
+    this.trail = [];
     this.wasGround = false;
     // little scarf tail, purely visual
     this.scarf = Array.from({ length: 4 }, () => ({ x: x, y: y, ox: x, oy: y }));
@@ -68,6 +75,9 @@ export class Hero {
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
     this.launchGlow = Math.max(0, this.launchGlow - dt);
     this.diveCD = Math.max(0, this.diveCD - dt);
+    this.throwPose = Math.max(0, this.throwPose - dt);
+    this.yankPose = Math.max(0, this.yankPose - dt);
+    this.squash *= Math.max(0, 1 - dt * 14);
     if (this.dead) { b.vx = approach(b.vx, 0, 600 * dt); b.vy += CFG.gravity * dt; return; }
 
     this.computeAim(input);
@@ -94,14 +104,19 @@ export class Hero {
       }
     }
     b.vy += CFG.gravity * dt;
+    // fast-fall dive: hold down in the air (not while hooked) to drop onto enemies
+    this.fastFall = !b.onGround && input.moveY > 0 && !(chain.state === 'hooked' && chain.heroAttached);
+    if (this.fastFall) b.vy = approach(b.vy, 640, 2600 * dt);
     if (b.vy > 900) b.vy = 900;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > 950) { b.vx *= 950 / sp; b.vy *= 950 / sp; }
 
     // jump: buffered, coyote time, variable height, or jump off a swing
     this.coyote = b.onGround ? 0.1 : Math.max(0, this.coyote - dt);
     if (input.pressed.jump) this.jumpBuf = 0.12; else this.jumpBuf = Math.max(0, this.jumpBuf - dt);
     if (this.jumpBuf > 0) {
       if (this.coyote > 0) {
-        b.vy = -CFG.heroJump; this.coyote = 0; this.jumpBuf = 0; this.jumping = true;
+        b.vy = -CFG.heroJump; this.coyote = 0; this.jumpBuf = 0; this.jumping = true; this.squash = -0.14;
         b.onGround = false; sfx.jump(); w.particles.dust(b.x, b.y + b.hh, 4);
       } else if (chain.state === 'hooked' && chain.heroAttached) {
         chain.release();
@@ -120,6 +135,19 @@ export class Hero {
     if (this.facing !== prevFacing) this.computeAim(input); // hand moved: re-aim from the new hand
 
     this.runPhase += Math.abs(b.vx) * dt * 0.09;
+
+    // lean: into the run, along the rope while swinging, toward a throw, away on a yank
+    let target = 0;
+    if (swinging) {
+      const p = chain.heroPivot();
+      target = clamp(-(p.x - b.x) / Math.max(12, b.y - p.y), -0.7, 0.7);
+    } else if (!b.onGround) target = clamp(-b.vx / 900, -0.35, 0.35);
+    else target = clamp(-b.vx / 1300, -0.14, 0.14);
+    if (this.throwPose > 0) target = -this.aim.x * 0.35;
+    if (this.yankPose > 0) target = this.aim.x * 0.4;
+    this.lean += (target - this.lean) * Math.min(1, dt * 14);
+    // skid dust when reversing at speed
+    if (b.onGround && mx && Math.sign(mx) !== Math.sign(b.vx) && Math.abs(b.vx) > 110 && Math.random() < dt * 30) w.particles.dust(b.x, b.y + b.hh, 1, 40);
   }
 
   move(dt) {
@@ -127,7 +155,18 @@ export class Hero {
     const vyIn = b.vy;
     const r = moveBody(b, b.vx * dt, b.vy * dt, w.solidsFor(b, this), 0);
     const ground = r.hitY > 0;
-    if (ground && !this.wasGround && vyIn > 250) { sfx.land(vyIn); w.particles.dust(b.x, b.y + b.hh, 3); }
+    if (ground && !this.wasGround && vyIn > 180) {
+      this.squash = Math.min(0.3, vyIn / 2200);
+      if (vyIn > 250) { sfx.land(vyIn); w.particles.dust(b.x, b.y + b.hh, vyIn > 550 ? 8 : 3, vyIn > 550 ? 70 : 30); }
+      if (vyIn > 550) w.camera.shake(0.12);
+    }
+    // afterimage trail when moving fast
+    const sp = Math.hypot(b.vx, b.vy);
+    const lastT = this.trail[this.trail.length - 1];
+    if (sp > 430 && (!lastT || Math.hypot(b.x - lastT.x, b.y - lastT.y) > 9)) this.trail.push({ x: b.x, y: b.y, lean: this.lean, f: this.facing, t: 0.1 });
+    for (const t of this.trail) t.t -= dt;
+    while (this.trail.length && this.trail[0].t <= 0) this.trail.shift();
+    if (this.trail.length > 3) this.trail.shift();
     b.onGround = ground || (this.wasGround && this.groundProbe());
     this.wasGround = b.onGround;
   }

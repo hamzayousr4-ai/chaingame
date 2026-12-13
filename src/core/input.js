@@ -29,6 +29,7 @@ export class Input {
     this.toInternal = toInternal;
     this.device = 'kbm';          // 'kbm' | 'pad'
     this.moveX = 0;
+    this.moveY = 0;
     this.aimStick = { x: 0, y: 0, active: false };
     this.padPrev = {};
     this.onFirstInput = null;
@@ -80,6 +81,7 @@ export class Input {
     for (const p of pads) if (p && p.connected) { pad = p; break; }
 
     let kx = (this.held.right ? 1 : 0) - (this.held.left ? 1 : 0);
+    let ky = this.held.down ? 1 : 0;
     this.aimStick.active = false;
 
     if (pad) {
@@ -103,12 +105,14 @@ export class Input {
       if (anyPad) this.device = 'pad';
       if (this.device === 'pad') {
         if (Math.abs(lx) > 0) kx = lx;
+        if (ly > 0.55) ky = 1;
         const rmag = Math.hypot(rx, ry), lmag = Math.hypot(lx, ly);
         if (rmag > 0.3) this.aimStick = { x: rx / rmag, y: ry / rmag, active: true };
         else if (lmag > 0.3) this.aimStick = { x: lx / lmag, y: ly / lmag, active: true };
       }
     }
     this.moveX = Math.max(-1, Math.min(1, kx));
+    this.moveY = ky;
   }
 
   consume() { this.pressed = {}; }

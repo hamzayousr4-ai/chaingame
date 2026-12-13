@@ -127,6 +127,8 @@ export class Chain {
     this.b = { kind: 'hero', body: hb };
     this.pivots = [];
     this.state = 'out';
+    hero.throwPose = 0.14;
+    this.launchId = (this.launchId || 0) + 1;
     this.sinceLaunch = 0;
     this.outTime = 0;
     this.flight = true;   // first straight throw: hooks what it hits instead of slicing
@@ -177,7 +179,8 @@ export class Chain {
       }
     }
     this.state = 'hooked';
-    this.len = clamp(this.measure(this.points()), 12, CFG.chainLength);
+    // allow a little over (wrapped paths) and ease it back in solve(), never snap
+    this.len = clamp(this.measure(this.points()), 12, CFG.chainLength * 1.3);
     const w = this.world;
     w.particles.sparks(this.head.x, this.head.y, -this.head.vx, -this.head.vy, 6, 160);
     w.hitstop.add(0.025 * CFG.hitStop);
@@ -189,6 +192,7 @@ export class Chain {
   yank() {
     if (this.yankCD > 0) return;
     const w = this.world, hero = w.hero, hb = hero.body;
+    if (this.state === 'hooked' || this.state === 'out') hero.yankPose = 0.16;
     const Y = CFG.yankStrength;
     if (this.state === 'hooked') {
       this.yankCD = CFG.yankCooldown;
@@ -337,8 +341,36 @@ export class Chain {
     }
     if (input.pressed.reel && (this.state === 'tethered' || this.state === 'tetherOut')) this.endTether();
     if (held.reel) {
-      if (this.state === 'hooked') this.len = Math.max(14, this.len - CFG.reelSpeed * dt);
-      else if (this.state === 'out') this.retract();
+      if (this.state === 'hooked') {
+        const hero = this.world.hero, hb = hero.body;
+        const anchored = this.a.kind === 'static' && this.heroAttached;
+        const zip = anchored && !hb.onGround;
+        const before = this.len;
+        // can't reel past a corner the chain is wrapped on
+        const hh = hero.hand(), pv = this.heroPivot();
+        const minLen = this.pivots.length ? this.pathLen - Math.hypot(hh.x - pv.x, hh.y - pv.y) + 14 : 14;
+        // zip: reeling to an anchor in the air is fast
+        this.len = Math.max(minLen, this.len - CFG.reelSpeed * (zip ? 2 : 1) * dt);
+        if (anchored && before > this.len && this.pathLen >= before * 0.97) {
+          // shorter radius, same angular momentum: reeling in mid-swing speeds you up
+          const p = this.heroPivot();
+          const r = norm(hb.x - p.x, hb.y - p.y);
+          const tx = -r.y, ty = r.x;
+          const vt = hb.vx * tx + hb.vy * ty;
+          const k = (Math.min(1.03, before / this.len) - 1) * 0.3; // a third of true angular-momentum gain
+          hb.vx += tx * vt * k; hb.vy += ty * vt * k;
+        }
+        if (anchored && this.len <= 20 && this.pivots.length === 0) {
+          // arrive at the anchor: vault up and over it
+          this.release();
+          hb.vy = Math.min(hb.vy, -300);
+          const sp = Math.hypot(hb.vx, hb.vy);
+          if (sp > 380) { hb.vx *= 380 / sp; hb.vy *= 380 / sp; }
+          this.world.particles.sparks(hb.x, hb.y - 6, 0, -1, 6, 160);
+          sfx.yank(true);
+          hero.squash = -0.18;
+        }
+      } else if (this.state === 'out') this.retract();
     }
     if (input.pressed.yank) this.yank();
     if (input.pressed.tether) this.startTether(aim);
@@ -423,7 +455,7 @@ export class Chain {
       this.len = Math.max(this.tetherTarget, this.len - 320 * dt);
       this.tetherTimer -= dt;
       if (this.tetherTimer <= 0) { this.endTether(); return; }
-    } else if (st === 'hooked') this.len = Math.min(this.len, CFG.chainLength);
+    } else if (st === 'hooked' && this.len > CFG.chainLength) this.len = Math.max(CFG.chainLength, this.len - 300 * dt);
 
     this.updateWrap();
 
@@ -573,9 +605,22 @@ export class Chain {
         if (st === 'retract' && (this.outTime || 0) < 0.3) continue;
         if (rel > CFG.sliceThreshold) {
           const d = norm(rvx, rvy);
-          const mul = st === 'retract' ? 0.5 : 1;
-          const dmg = (rel - CFG.sliceThreshold) * CFG.sliceDamage * e.sliceMul * mul;
-          const imp = h.mass * rel * 0.6 * mul;
+          const guard = e.sliceMultiplier(h.x, h.y);
+          if (guard < 0.15) {
+            // armour: the blade clangs off a brute's front
+            e.sliceCD = 0.15;
+            const n = norm(h.x - e.body.x, h.y - e.body.y);
+            const vn = h.vx * n.x + h.vy * n.y;
+            if (vn < 0) { h.vx -= 1.6 * vn * n.x; h.vy -= 1.6 * vn * n.y; }
+            w.particles.sparks(h.x, h.y, n.x, n.y, 10, 260);
+            w.hitstop.add(0.03 * CFG.hitStop);
+            w.camera.shake(0.12);
+            sfx.clink(1); sfx.clink(1);
+            continue;
+          }
+          const mul = (st === 'retract' ? 0.5 : 1) * guard;
+          const dmg = (rel - CFG.sliceThreshold) * CFG.sliceDamage * mul;
+          const imp = h.mass * rel * 0.6 * (st === 'retract' ? 0.5 : 1);
           e.body.vx += d.x * imp * e.body.invMass;
           e.body.vy += d.y * imp * e.body.invMass - 40 * e.body.invMass;
           if (imp * e.body.invMass > 150) { e.flung = true; e.stun = Math.max(e.stun, 0.35); }
