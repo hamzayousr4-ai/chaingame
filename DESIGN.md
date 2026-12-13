@@ -190,6 +190,10 @@ The Chainbreaker is a grunt in rust-red rags. When you hook it, it grabs the cha
 
 There is one in the Well's second wave and one in the Hall's first group, plus a one-time hint. Both outcomes are tested by script.
 
+### v0.8.5: generated enemy and chain art
+`art/generated/sheet.jpg` was made with an image generator: a ghoul, a Chainbreaker, the shielded brute, a winged wraith and a chain strip, on green. The sprites were chroma-keyed, scaled to the Keeper's 2x density (ghoul about 27 world px tall, brute about 37), palette-reduced and outlined (`src/render/gen-sprites.js`). Each has one painted pose; the renderer poses it by transform (step bob, lean into windups and lunges, squash on impact, wing flap). The Chainbreaker's tug uses its own pose. The chain draws one link of the painted strip every 4.6 world px, turned to the rope. The code-painted sprites remain as a fallback while images load.
+- **Next for art:** generate more poses per enemy (walk, attack, hurt) as consistent sheets, so animation is drawn rather than transformed.
+
 ### TUESDAY PLAN (agreed with the user, Dec 14): make exploring feel good + a massive expansion
 **STEP 0 on Tuesday: intensive research on what makes Dead Cells such a good pixel game, and what we can take from it.** Research properly (developer talks and postmortems by Motion Twin, interviews with the art lead Thomas Vasseur, GDC talks, design analyses) before building. Cover:
 - **Art pipeline:** 3D models rendered to pixel art, normal-mapped lighting, palette, readability, animation timing.

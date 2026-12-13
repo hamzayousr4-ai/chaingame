@@ -4,6 +4,23 @@
 import { VW as W, VH as H } from './scene.js';
 import { linkSprite, LINK_SPRITE_SIZE, LINK_PITCH } from './chainArt.js';
 import { enemySprite } from './enemyArt.js';
+import { GEN } from './gen-sprites.js';
+
+// Generated sprites (one painted pose each). Poses are made by moving that one
+// drawing: a step bob, leaning (shear) into windups and lunges, squash on
+// impact, a flap for wings. Until they load, the code-painted sprites are used.
+const genArt = {};
+for (const [k, src] of Object.entries(GEN)) {
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    c.getContext('2d').drawImage(img, 0, 0);
+    const w = document.createElement('canvas'); w.width = img.width; w.height = img.height;
+    const wg = w.getContext('2d'); wg.drawImage(img, 0, 0); wg.globalCompositeOperation = 'source-in'; wg.fillStyle = '#ffffff'; wg.fillRect(0, 0, w.width, w.height);
+    genArt[k] = { canvas: c, white: w };
+  };
+  img.src = src;
+}
 import { drawText, textWidth } from './hud.js';
 import { PAL, heroPixels, gruntPixels, bladeFor } from './sprites.js';
 import { KEEPER_PAL, KEEPER_UPPER, KEEPER_HIP, KEEPER_CX } from './keeper.js';
@@ -307,6 +324,7 @@ export class Renderer {
   // Draw an enemy at full 2x detail: painted sprite, mirrored to its facing,
   // squashed along an impact (impact pose), tipped over when knocked down.
   drawEnemy(e, time, world, rot = 0) {
+    if (this.drawEnemyGen(e, time, rot)) return;
     const g = this.g, cam = this.world.camera, b = e.body;
     const [pose, frame] = this.enemyPose(e, time);
     const spr = enemySprite(e.type, pose, frame, e.flash > 0, e.breaker);
@@ -340,6 +358,52 @@ export class Renderer {
       const x = b.x, y = b.y, dx = e.diveTarget.x - x, dy = e.diveTarget.y - y, L = Math.hypot(dx, dy);
       for (let s = 6; s < L; s += 6) if (Math.floor(s / 6 + time * 12) % 2) this.px(x + dx * s / L, y + dy * s / L, '#a8323a');
     }
+  }
+
+  // The generated sprite, posed by transforms. Returns false if not loaded yet.
+  drawEnemyGen(e, time, rot) {
+    const b = e.body, g = this.g, cam = this.world.camera;
+    const [pose, frame] = this.enemyPose(e, time);
+    const key = e.type === 'grunt' ? (e.breaker && pose === 'tug' ? 'breaker' : 'grunt') : e.type;
+    const art = genArt[key];
+    if (!art) return false;
+    const spr = e.flash > 0 ? art.white : art.canvas;
+    // pose: lean (shear), squash/stretch, bob
+    let shear = 0, sx = 1, sy = 1, bob = 0;
+    const lean = { windup: -0.18, lunge: 0.22, recover: 0.08, alert: -0.08, hurt: -0.22, stun: -0.12, charge: 0.16, smashWindup: -0.16, smash: 0.2, stagger: -0.14, jump: 0.05 };
+    shear = lean[pose] || 0;
+    if (pose === 'walk') bob = frame % 2 ? -1 : 0;
+    if (pose === 'idle') sy = frame ? 1.0 : 0.985;
+    if (pose === 'getup') sy = 0.85;
+    if (pose === 'turn') sx = 0.82;
+    if (pose === 'smashWindup') sy = 1.06;
+    if (e.type === 'flyer') { const f = Math.sin(time * 14 + e.id); sy = pose === 'dive' ? 0.85 : 0.9 + 0.1 * f; bob = Math.round(f * 1.5); }
+    if (pose === 'telegraph') sy = 1.08;
+    if (e.pose) {
+      const a = e.pose.amt * Math.min(1, e.pose.t / 0.08), horiz = Math.abs(e.pose.nx) > Math.abs(e.pose.ny);
+      sx *= horiz ? 1 - 0.3 * a : 1 + 0.18 * a; sy *= horiz ? 1 + 0.18 * a : 1 - 0.3 * a;
+    }
+    let r = rot;
+    if (e.state === 'down' && e.type === 'grunt') r = (e.downSide > 0 ? 1 : -1) * Math.PI / 2;
+    const flip = e.facing < 0 ? -1 : 1;
+    const feetY = e.type === 'flyer' ? b.y + 9 : b.y + b.hh;
+    const ox = Math.round((b.x + cam.ox) * RS), oy = Math.round((feetY + cam.oy) * RS) + bob * RS;
+    g.save();
+    g.setTransform(1, 0, 0, 1, ox, oy - (r ? 10 : 0));
+    if (r) g.rotate(r);
+    g.transform(flip * sx, 0, -shear * flip, sy, 0, 0);   // lean: the top moves toward (or away from) the facing
+    g.drawImage(spr, -Math.round(spr.width / 2), -spr.height + 1);
+    g.restore();
+    g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    if (e.type === 'brute' && e.hp < e.maxHp && !e.dead) {
+      const w = Math.max(0, Math.round((e.hp / e.maxHp) * 22)), y = Math.round(b.y - b.hh - 14);
+      this.px(Math.round(b.x - 11), y, '#1a1319', 22, 2); this.px(Math.round(b.x - 11), y, e.stun > 0 ? '#f2a65a' : '#a8323a', w, 2);
+    }
+    if (e.type === 'flyer' && e.state === 'telegraph' && e.diveTarget) {
+      const x = b.x, y = b.y, dx = e.diveTarget.x - x, dy = e.diveTarget.y - y, L = Math.hypot(dx, dy);
+      for (let s = 6; s < L; s += 6) if (Math.floor(s / 6 + time * 12) % 2) this.px(x + dx * s / L, y + dy * s / L, '#a8323a');
+    }
+    return true;
   }
 
   // Dying: the body topples away from the hit and breaks apart (world.stepCorpses)
@@ -484,8 +548,21 @@ export class Renderer {
       while (s < L) { const t = s / L; pts.push({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, ang, hot: chain.flashT > 0 && i <= 9 }); s += LINK_PITCH; }
       carry = s - L;
     }
-    // drawn in world pixels, like everything else in the scene: edge-on links first, face-on over them
-    for (const pass of [1, 0]) {
+    const strip = genArt.chain;
+    if (strip) {
+      // generated iron links: one link of the painted strip every 4.6 world px, turned to the rope
+      const S = strip.canvas;
+      g.save();
+      for (let k = 0; k < pts.length; k++) {
+        const p = pts[k], q = pts[Math.min(pts.length - 1, k + 1)], o = pts[Math.max(0, k - 1)];
+        const ang = Math.atan2(q.y - o.y, q.x - o.x) || p.ang;
+        const c = Math.cos(ang), sn = Math.sin(ang);
+        g.setTransform(c, sn, -sn, c, Math.round((p.x + cam.ox) * RS), Math.round((p.y + cam.oy) * RS));
+        g.drawImage(p.hot ? strip.white : S, 0, 0, 10, S.height, -5, -Math.floor(S.height / 2), 10, S.height);
+      }
+      g.restore();
+      g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    } else for (const pass of [1, 0]) {
       for (let k = pass; k < pts.length; k += 2) {
         const p = pts[k];
         const q = pts[Math.min(pts.length - 1, k + 1)], o = pts[Math.max(0, k - 1)];
