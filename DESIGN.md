@@ -170,6 +170,10 @@ Driven by the audit in [AUDIT.md](AUDIT.md): the game felt like a test room. Mai
 - **Audio:** added stone, wood and flesh impacts, release, heavier body hook, alert, attack tell, interrupt, hard landing, gates, shrine, relic, chain snap and crumbling stone.
 - **Painted backdrop:** the user's wide backdrop (`art/reference/backdrop-wide.png`) scrolls at about a quarter of camera speed, with the painting's own foreground floor cropped away.
 
+### v0.7.2: fitting the world
+- The chain is now drawn at the world's pixel size, in the same dark iron as the ring chains, lanterns and gates: chunky 7x5 links with a slot hole and 7x2 edge-on links, lit only by the moon, with no outline and no white. The fine, bright version looked pasted on top of the scene.
+- No UI labels over enemies. The "!" when an enemy notices you, and the "interrupted" text, are gone. The cues now live in the world: noticing is the eyes flaring with a turn and a short sound; an interrupt is the stagger pose, a spark ring, a short freeze and its own sound.
+
 **Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `impact.js` (impact director), `levels/` (level data), `director.js` (the keep's encounter loop), `render/` (`scene.js` level art built from data + backdrop, `enemyArt.js`, `chainArt.js`, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).

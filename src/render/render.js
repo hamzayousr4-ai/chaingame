@@ -289,7 +289,7 @@ export class Renderer {
     if (st === 'windup') return ['windup', 0];
     if (st === 'lunge') return ['lunge', 0];
     if (st === 'recover') return ['recover', 0];
-    if (st === 'alert') return ['alert', 0];
+    if (st === 'alert' || e.alertMark > 0.5) return ['alert', 0];
     if (st === 'getup') return ['getup', 0];
     if (e.stun > 0 || e.flung || st === 'down') return ['stun', 0];
     if (!b.onGround) return ['jump', 0];
@@ -343,15 +343,10 @@ export class Renderer {
     this.drawEnemy(e, time, this.world, rot);
   }
 
-  // "!" over enemies that just noticed you; little floating words
+  // little floating words (debug only now)
   drawMarks(world, time) {
-    for (const e of world.enemies) {
-      if (!(e.alertMark > 0)) continue;
-      const b = e.body, x = Math.round(b.x), y = Math.round(b.y - b.hh - 12 - (e.type === 'brute' ? 6 : 0) - Math.max(0, e.alertMark - 0.6) * 20);
-      this.px(x - 1, y - 1, '#0d0912', 3, 8); this.px(x, y, '#ffe9c4', 1, 4); this.px(x, y + 5, '#ffe9c4', 1, 1);
-    }
     for (const m of world.markers) {
-      if (m.kind !== 'text') continue;
+      if (m.kind !== 'text' || !world.debug) continue;
       this.g.globalAlpha = Math.min(1, m.t * 3);
       drawText(this.g, m.text, Math.round(m.x - textWidth(m.text) / 2), Math.round(m.y - (0.8 - m.t) * 10), '#ffe9c4');
       this.g.globalAlpha = 1;
@@ -469,7 +464,7 @@ export class Renderer {
   // head flash white for a moment when the chain strikes something.
   drawChain(chain) {
     const lx = chain.lx, ly = chain.ly, n = lx.length, g = this.g, cam = this.world.camera;
-    const half = LINK_SPRITE_SIZE / 2;
+    const half = Math.floor(LINK_SPRITE_SIZE / 2);
     const pts = [];
     let carry = 0;
     for (let i = n - 1; i > 0; i--) {
@@ -481,15 +476,13 @@ export class Renderer {
       while (s < L) { const t = s / L; pts.push({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, ang, hot: chain.flashT > 0 && i <= 9 }); s += LINK_PITCH; }
       carry = s - L;
     }
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    // edge-on bars first, then the open face-on links over them: they interlock
+    // drawn in world pixels, like everything else in the scene: edge-on links first, face-on over them
     for (const pass of [1, 0]) {
       for (let k = pass; k < pts.length; k += 2) {
         const p = pts[k];
-        // smooth the angle with the neighbours so links bend round curves
         const q = pts[Math.min(pts.length - 1, k + 1)], o = pts[Math.max(0, k - 1)];
         const ang = Math.atan2(q.y - o.y, q.x - o.x) || p.ang;
-        g.drawImage(linkSprite(pass, ang, p.hot), Math.round((p.x + cam.ox) * RS - half), Math.round((p.y + cam.oy) * RS - half));
+        g.drawImage(linkSprite(pass, ang, p.hot), Math.round(p.x - half), Math.round(p.y - half));
       }
     }
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);

@@ -123,7 +123,6 @@ export class Enemy {
     w.hitstop.add(0.05);
     w.camera.kick(-this.facing, 0, 1.5);
     sfx.interrupt();
-    w.flashSmall && w.flashSmall('interrupted', b.x, b.y - b.hh - 10);
     return true;
   }
 
