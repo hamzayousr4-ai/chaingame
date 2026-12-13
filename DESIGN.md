@@ -208,6 +208,12 @@ Planned, in order:
 3. **A living world:**
    - bats bursting off ledges, dust falling on hard landings, rats scattering, flickering candles in alcoves
    - chains you can knock, banners that sway as you swing past
+3b. **Depth, not flat stone (user: "everything is just flat stone"):**
+   - **Layers behind the playfield:** darker, slightly blurred-by-palette back walls with arches, broken windows showing sky, pillars and buttresses, scrolling in parallax between the stone and the backdrop. Rooms should feel like inside a building, not a wall pasted on the sky.
+   - **Foreground layers:** dark silhouettes passing in front of the camera (pillars, hanging chains, rubble, vines) that scroll faster than the playfield.
+   - **Thickness:** visible top faces and side bevels on ledges and walls, deep shadowed recesses and doorways, stone that has volume.
+   - **Mixed materials:** timber scaffolding and beams, iron grates and railings, broken stained glass, rubble piles, roots, cloth, not only bricks.
+   - **Light for depth:** moonlight shafts through gaps with dust in them, warm pools under lanterns, and atmospheric fog thickening with distance.
 4. Then (also offered):
    - a camera reveal of a vista on first entry
    - ambient sound per area
