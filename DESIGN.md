@@ -190,6 +190,35 @@ The Chainbreaker is a grunt in rust-red rags. When you hook it, it grabs the cha
 
 There is one in the Well's second wave and one in the Hall's first group, plus a one-time hint. Both outcomes are tested by script.
 
+### TUESDAY PLAN (agreed with the user, Dec 14): make exploring feel good + a massive expansion
+The user wants exploring the map to feel good, not just walking between fights. Why it's flat now:
+- it's a single corridor of locked fight rooms
+- there's one secret in the whole keep
+- every room looks alike (same bricks, backdrop and light)
+- nothing moves except enemies
+- the ledges are just stairs
+
+Planned, in order:
+1. **Hidden side paths you reach with the chain:**
+   - 4–6 visible-but-tricky secret alcoves, reached with spikes, swings and zips through gaps.
+   - Real rewards: hearts, a stronger yank, longer slow-mo, lore.
+2. **A distinct look for each area:**
+   - its own light colour and a landmark (a broken bell in the Shaft, a flooded floor in the Well, a giant statue in the Hall)
+   - so the keep is easy to remember and navigate
+3. **A living world:**
+   - bats bursting off ledges, dust falling on hard landings, rats scattering, flickering candles in alcoves
+   - chains you can knock, banners that sway as you swing past
+4. Then (also offered):
+   - a camera reveal of a vista on first entry
+   - ambient sound per area
+   - optional found story (inscriptions, dead Keepers' notes)
+   - a map that fills in as you explore
+5. **"Massive game expansion":** more areas, enemies and progression. Scope to be decided with the user on Tuesday. Build on the pillars: only collisions hurt, planted spikes, tether, chain-aware enemies.
+
+Also still open:
+- Bring crates, gates, lanterns, statues and the shrine bowls up to the 2x detail of the stone (v0.8.4).
+- Tune after the user plays (slam strength, sticky spikes, Chainbreaker timing).
+
 ### NEXT SESSION (handoff, agreed with the user)
 1. ~~**Plant your own anchors**~~ (done in v0.8.1; the notes below are kept for reference):
    - A throw that hits stone (rather than an enemy or ring) sticks there.
