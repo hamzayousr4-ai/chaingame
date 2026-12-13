@@ -182,9 +182,8 @@ export class Chain {
     // allow a little over (wrapped paths) and ease it back in solve(), never snap
     this.len = clamp(this.measure(this.points()), 12, CFG.chainLength * 1.3);
     const w = this.world;
-    w.particles.sparks(this.head.x, this.head.y, -this.head.vx, -this.head.vy, 6, 160);
-    w.hitstop.add(0.025 * CFG.hitStop);
-    w.camera.shake(0.12);
+    w.impacts.hit({ kind: 'hook', x: this.head.x, y: this.head.y, nx: this.head.vx, ny: this.head.vy, speed: this.head.speed(), mass: target.body ? target.body.mass : 99, target: target.body ? target : null, source: 'chain' });
+    w.particles.sparks(this.head.x, this.head.y, -this.head.vx, -this.head.vy, 5, 160);
     sfx.hook();
     void pts;
   }
@@ -315,10 +314,28 @@ export class Chain {
     }
   }
 
+  // Recoil: the chain jolts back from what it struck. Links near the head get
+  // a backward kick and an alternating sideways kink (Verlet: offset the old
+  // position), and flash bright for a couple of frames.
+  recoil(I, nx, ny) {
+    const k = CFG.fxRecoil * (2 + 7 * I);
+    const px = -ny, py = nx;
+    for (let i = 1; i < Math.min(11, this.lx.length - 1); i++) {
+      const f = (1 - i / 11) * k;
+      const side = (i % 2 ? 1 : -1) * 0.6;
+      this.ox[i] = this.lx[i] + nx * f * 0.8 - px * f * side;
+      this.oy[i] = this.ly[i] + ny * f * 0.8 - py * f * side;
+    }
+    this.flashT = 0.07 + 0.05 * I;
+    this.recoilKick = { x: -nx * (1 + 2 * I), y: -ny * (1 + 2 * I), t: 0.06 };
+  }
+
   // ---------- per-step ----------
   // Phase 1: read input, apply forces to free ends.
   control(dt, input, aim) {
     this.yankCD = Math.max(0, this.yankCD - dt);
+    this.flashT = Math.max(0, (this.flashT || 0) - dt);
+    if (this.recoilKick) { this.recoilKick.t -= dt; if (this.recoilKick.t <= 0) this.recoilKick = null; }
     this.age += dt;
     this.sinceLaunch = (this.sinceLaunch ?? 99) + dt;
     if (this.state === 'out' || this.state === 'hooked') this.outTime = (this.outTime || 0) + dt;
@@ -596,7 +613,7 @@ export class Chain {
           // a stab only hurts once per enemy per stabCooldown: re-hooking still connects
           if (w.time - (e.lastStab ?? -99) >= CFG.stabCooldown) {
             e.lastStab = w.time;
-            w.damage(e, 5, h.x, h.y, rvx / (rel || 1), rvy / (rel || 1), 'stab');
+            w.damage(e, 5, h.x, h.y, rvx / (rel || 1), rvy / (rel || 1), 'stab', { speed: rel, source: 'chain', moverMass: h.mass });
           }
           if (!e.dead) { this.hook(e); return; }
           continue;
@@ -612,10 +629,8 @@ export class Chain {
             const n = norm(h.x - e.body.x, h.y - e.body.y);
             const vn = h.vx * n.x + h.vy * n.y;
             if (vn < 0) { h.vx -= 1.6 * vn * n.x; h.vy -= 1.6 * vn * n.y; }
-            w.particles.sparks(h.x, h.y, n.x, n.y, 10, 260);
-            w.hitstop.add(0.03 * CFG.hitStop);
-            w.camera.shake(0.12);
-            sfx.clink(1); sfx.clink(1);
+            w.impacts.hit({ kind: 'armour', x: h.x, y: h.y, nx: n.x, ny: n.y, speed: rel, mass: e.body.mass, target: e, source: 'chain' });
+            w.particles.sparks(h.x, h.y, n.x, n.y, 8, 260);
             continue;
           }
           const mul = (st === 'retract' ? 0.5 : 1) * guard;
@@ -625,7 +640,7 @@ export class Chain {
           e.body.vy += d.y * imp * e.body.invMass - 40 * e.body.invMass;
           if (imp * e.body.invMass > 150) { e.flung = true; e.stun = Math.max(e.stun, 0.35); }
           e.sliceCD = 0.12;
-          w.damage(e, dmg, h.x, h.y, d.x, d.y, 'slice');
+          w.damage(e, dmg, h.x, h.y, d.x, d.y, 'slice', { speed: rel, source: 'chain', moverMass: h.mass });
           h.vx *= 0.82; h.vy *= 0.82;
           if (!e.dead && st === 'out' && rel < CFG.sliceThreshold * 2.2) { this.hook(e); return; }
         } else if (st === 'out') { this.hook(e); return; }

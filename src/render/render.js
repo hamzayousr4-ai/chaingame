@@ -39,9 +39,17 @@ export class Renderer {
     this.scene.drawBack(g, world, time, cam, RS);
     this.drawRing(world);
     for (const c of world.crates) this.drawCrate(c);
+    this.drawDecals(world);
     for (const e of world.enemies) {
       if (e.fade > 0) g.globalAlpha = Math.max(0.15, 1 - e.fade / 0.4);
-      this.drawEnemy(e, time, world);
+      if (e.pose) {
+        // impact pose: squash along the hit, stretch across it
+        const a = e.pose.amt * Math.min(1, e.pose.t / 0.08);
+        const ax = Math.abs(e.pose.nx) > Math.abs(e.pose.ny);
+        const sx = ax ? 1 - 0.35 * a : 1 + 0.2 * a, sy = ax ? 1 + 0.2 * a : 1 - 0.35 * a;
+        const cx = e.body.x + e.pose.nx * e.body.hw, cy = e.body.y + e.body.hh * (ax ? 0 : Math.sign(e.pose.ny) || 1);
+        this.drawEnemyScaled(e, time, world, sx, sy, cx, cy, cam);
+      } else this.drawEnemy(e, time, world);
       g.globalAlpha = 1;
     }
     // a stowed chain hangs at his side, behind the body (like the art); a thrown one is in front
@@ -53,6 +61,8 @@ export class Renderer {
     this.drawAim(world, input);
     if (world.debug) this.drawDebug(world);
     this.scene.drawFront(g, world, time, cam, RS);
+    if (world.slowmo && world.slowmo.k > 0.01) this.drawSlowmo(world);
+    if (world.impacts.frame) this.drawImpactFrame(world, time);
     g.setTransform(RS, 0, 0, RS, 0, 0);
     drawHud(g, world, time);
     const hero = world.hero;
@@ -63,6 +73,125 @@ export class Renderer {
   }
 
   px(x, y, c, w = 1, h = 1) { this.g.fillStyle = c; this.g.fillRect(Math.round(x), Math.round(y), w, h); }
+
+  // slow motion: a dithered dark border closes in and the budget shows as a thin bar under the hero
+  drawSlowmo(world) {
+    const g = this.g, k = world.slowmo.k;
+    if (!this.vig) {
+      this.vig = document.createElement('canvas'); this.vig.width = W; this.vig.height = H;
+      const v = this.vig.getContext('2d');
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const dx = (x - W / 2) / (W / 2), dy = (y - H / 2) / (H / 2), r = Math.sqrt(dx * dx * 0.8 + dy * dy * 1.1);
+        const t = (r - 0.93) / 0.3, bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5][(y & 3) * 4 + (x & 3)] / 16;
+        if (t > bayer) { v.fillStyle = '#07040a'; v.fillRect(x, y, 1, 1); }
+      }
+    }
+    const cam = world.camera;
+    g.setTransform(RS, 0, 0, RS, 0, 0);
+    g.globalAlpha = 0.14 * k; g.fillStyle = '#0a0612'; g.fillRect(0, 0, W, H);
+    g.globalAlpha = 0.6 * k; g.drawImage(this.vig, 0, 0); g.globalAlpha = 1;
+    g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    const s = world.slowmo, hb = world.hero.body;
+    if (s.active) {
+      const w = Math.round(14 * Math.max(0, s.budget) / CFG.slowmoMax);
+      this.px(hb.x - 7, hb.y + hb.hh + 4, '#2a2030', 14, 1);
+      this.px(hb.x - 7, hb.y + hb.hh + 4, '#e8dccb', w, 1);
+    }
+  }
+
+  // ---------------- impact frame ----------------
+  // A two-beat, high-contrast frame for crushing hits: dark ground with white
+  // silhouettes and a jagged pixel starburst, then the same inverted.
+  drawImpactFrame(world, time) {
+    const f = world.impacts.frame, g = this.g, cam = world.camera;
+    if (!this.sil) { this.sil = document.createElement('canvas'); this.sil.width = W * RS; this.sil.height = H * RS; this.silg = this.sil.getContext('2d'); this.silg.imageSmoothingEnabled = false; }
+    const A = f.t / f.dur < 0.5;
+    const bg = A ? '#0b0610' : '#efe4ea', ink = A ? '#ffffff' : '#120a14', accent = A ? '#d8384a' : '#5a1020';
+    // 1) silhouettes of the hero, the chain and what was hit
+    const sg = this.silg, mainG = this.g;
+    sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, this.sil.width, this.sil.height);
+    this.g = sg;
+    sg.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    this.drawChain(world.chain);
+    for (const e of f.targets) if (e.body) {
+      // the struck body is drawn bigger and stretched along the hit: an exaggerated, drawn-for-the-moment pose
+      const b = e.body, big = A ? 1.3 : 1.18, ax = Math.abs(f.nx) > Math.abs(f.ny);
+      const sx = big * (ax ? 1.15 : 0.9), sy = big * (ax ? 0.9 : 1.15);
+      const wasDead = e.dead; e.dead = false;
+      this.drawEnemyScaled(e, time, world, sx, sy, b.x + f.nx * 3, b.y + f.ny * 3, cam);
+      e.dead = wasDead;
+    }
+    this.drawHero(world.hero, time);
+    this.g = mainG;
+    sg.setTransform(1, 0, 0, 1, 0, 0);
+    sg.globalCompositeOperation = 'source-in'; sg.fillStyle = ink; sg.fillRect(0, 0, this.sil.width, this.sil.height);
+    sg.globalCompositeOperation = 'source-over';
+    // 2) flat high-contrast ground
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 0.93; g.fillStyle = bg; g.fillRect(0, 0, W * RS, H * RS); g.globalAlpha = 1;
+    // 3) jagged starburst + speed lines in world pixels
+    g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    let s = f.seed;
+    const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+    const rays = 11 + Math.floor(rnd() * 4), base = Math.atan2(f.ny, f.nx);
+    for (let k = 0; k < rays; k++) {
+      const a = base + (k / rays) * Math.PI * 2 + (rnd() - 0.5) * 0.35;
+      const len = (16 + 30 * f.I) * (k % 2 ? 0.5 + rnd() * 0.2 : 0.9 + rnd() * 0.3) * (A ? 1 : 1.15);
+      for (let t = 2; t < len; t += 1) {
+        const wdt = Math.max(1, Math.round(3.5 * (1 - t / len)));
+        g.fillStyle = t < len * 0.35 ? accent : ink;
+        g.fillRect(Math.round(f.x + Math.cos(a) * t - wdt / 2), Math.round(f.y + Math.sin(a) * t - wdt / 2), wdt, wdt);
+      }
+    }
+    g.fillStyle = ink; g.fillRect(Math.round(f.x) - 3, Math.round(f.y) - 3, 7, 7);
+    g.fillStyle = accent; g.fillRect(Math.round(f.x) - 1, Math.round(f.y) - 1, 3, 3);
+    // speed lines across the frame along the hit direction
+    const px = -f.ny, py = f.nx;
+    for (let k = 0; k < 6; k++) {
+      const off = (rnd() - 0.5) * 110, L = 24 + rnd() * 50, st = 34 + rnd() * 40;
+      for (let t = 0; t < L; t += (t > L * 0.6 ? 2 : 1)) {
+        const x = f.x + px * off - f.nx * (st + t), y = f.y + py * off - f.ny * (st + t);
+        g.fillStyle = ink; g.fillRect(Math.round(x), Math.round(y), 1, 1);
+      }
+    }
+    // 4) the silhouettes on top, punched in slightly on the first beat
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const z = A ? 1.05 : 1.0, cx = (f.x + cam.ox) * RS, cy = (f.y + cam.oy) * RS;
+    g.drawImage(this.sil, Math.round(cx - cx * z), Math.round(cy - cy * z), Math.round(W * RS * z), Math.round(H * RS * z));
+    g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+  }
+
+  drawEnemyScaled(e, time, world, sx, sy, cx, cy, cam) {
+    const g = this.g;
+    g.setTransform(RS * sx, 0, 0, RS * sy, (cx + cam.ox) * RS - cx * RS * sx, (cy + cam.oy) * RS - cy * RS * sy);
+    this.drawEnemy(e, time, world);
+    g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+  }
+
+  // cracks left in the stone by heavy environmental impacts (fade out)
+  drawDecals(world) {
+    for (const d of world.impacts.decals) {
+      const a = Math.min(1, d.t / 1.5);
+      this.g.globalAlpha = 0.85 * a;
+      let s = d.seed;
+      const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+      // crack lines run along the surface (perpendicular to the normal)
+      const tx = -d.ny, ty = d.nx;
+      for (let arm = 0; arm < 3; arm++) {
+        let x = d.x - d.nx * 1, y = d.y - d.ny * 1;
+        const dir = arm === 0 ? 1 : arm === 1 ? -1 : (rnd() < 0.5 ? 1 : -1);
+        const L = d.len * (arm === 2 ? 0.5 : 1);
+        for (let k = 0; k < L; k++) {
+          this.px(x + d.nx, y + d.ny, '#7c6479');   // lit lip on the open side
+          this.px(x, y, '#060309');
+          if (k < 3) this.px(x - d.nx, y - d.ny, '#060309');
+          x += tx * dir + (rnd() - 0.5) * 1.2 - d.nx * (arm === 2 ? 0.6 : 0);
+          y += ty * dir + (rnd() - 0.5) * 1.2 - d.ny * (arm === 2 ? 0.6 : 0);
+        }
+      }
+      this.g.globalAlpha = 1;
+    }
+  }
 
   drawRing(world) {
     for (const r of world.rings) {
@@ -154,13 +283,15 @@ export class Renderer {
     } else {
       const x = Math.round(b.x), y = Math.round(b.y);
       const up = Math.floor(e.anim * (e.state === 'telegraph' ? 20 : 10)) % 2;
-      const c = flash ? '#ffffff' : '#4a3a4f', d = flash ? '#ffffff' : '#2a2030';
-      this.px(x - 3, y - 2, c, 6, 5); this.px(x - 2, y - 3, c, 4, 1);
+      // pale rim + dark outline so it reads against both the sky and the moon
+      const c = flash ? '#ffffff' : '#5e4b66', d = flash ? '#ffffff' : '#a8909f', rim = flash ? '#ffffff' : '#c9b4c2';
+      this.px(x - 4, y - 3, '#0d0912', 8, 7); this.px(x - 3, y - 4, '#0d0912', 6, 1);
+      this.px(x - 3, y - 2, c, 6, 5); this.px(x - 2, y - 3, rim, 4, 1); this.px(x - 3, y - 2, rim, 1, 2); this.px(x + 2, y - 2, rim, 1, 2);
       this.px(x - 2 + (e.facing > 0 ? 2 : 0), y - 1, '#e05a4a', 1, 1); this.px(x + (e.facing > 0 ? 1 : -1), y - 1, '#e05a4a', 1, 1);
       for (let i = 1; i <= 4; i++) {
         const wy = up ? -i * 0.6 : i * 0.4;
         this.px(x - 3 - i, y - 1 + wy, d); this.px(x + 2 + i, y - 1 + wy, d);
-        this.px(x - 3 - i, y + wy, '#3a2c40'); this.px(x + 2 + i, y + wy, '#3a2c40');
+        this.px(x - 3 - i, y + wy, '#1a1220'); this.px(x + 2 + i, y + wy, '#1a1220');
       }
       if (e.state === 'telegraph' && e.diveTarget) {
         const dx = e.diveTarget.x - x, dy = e.diveTarget.y - y, L = Math.hypot(dx, dy);
@@ -284,8 +415,9 @@ export class Renderer {
       let s = carry;
       while (s < L) {
         const t = s / L, x = Math.round(x0 + (x1 - x0) * t), y = Math.round(y0 + (y1 - y0) * t);
-        if (k % 2 === 0) { this.px(x - 1, y - 1, PAL.ironDD, 3, 3); this.px(x, y, PAL.ironL); }
-        else this.px(x, y, PAL.iron);
+        const hot = chain.flashT > 0 && i <= 9;            // links near the head flash on a strike
+        if (k % 2 === 0) { this.px(x - 1, y - 1, hot ? '#d8c8d0' : PAL.ironDD, 3, 3); this.px(x, y, hot ? '#ffffff' : PAL.ironL); }
+        else this.px(x, y, hot ? '#f4e6ee' : PAL.iron);
         k++; s += 2.6;
       }
       carry = s - L;
@@ -294,7 +426,8 @@ export class Renderer {
     const h = chain.head;
     const ang = Math.atan2(h.y - ly[1], h.x - lx[1]);
     const spr = bladeFor(ang, chain.bladeFlip);
-    this.g.drawImage(spr, Math.round(h.x - 20), Math.round(h.y - 20));
+    const rk = chain.recoilKick || { x: 0, y: 0 };
+    this.g.drawImage(spr, Math.round(h.x - 20 + rk.x), Math.round(h.y - 20 + rk.y));
     if (chain.state === 'tetherOut' || chain.state === 'tethered') {
       const t = chain.b.kind === 'free' ? chain.tail : null;
       if (t) { this.px(t.x - 1, t.y - 1, PAL.iron, 3, 3); this.px(t.x, t.y, PAL.ironL); }
@@ -311,6 +444,13 @@ export class Renderer {
         }
         continue;
       }
+      if (p.kind === 'streak') {
+        // a short pixel line trailing behind the particle
+        const sp = Math.hypot(p.vx, p.vy) || 1, L = Math.min(7, 1 + sp / 50);
+        for (let k = 0; k < L; k++) this.px(p.x - (p.vx / sp) * k, p.y - (p.vy / sp) * k, k < 2 ? p.color : '#c9a8a0');
+        continue;
+      }
+      if (p.kind === 'flash') { this.px(p.x - p.size, p.y - p.size, '#ffffff', p.size * 2 + 1, p.size * 2 + 1); continue; }
       if (p.kind === 'spark' && p.life < p.max * 0.3 && Math.random() < 0.5) continue;
       this.px(p.x, p.y, p.color, p.size, p.size);
     }
@@ -327,11 +467,29 @@ export class Renderer {
     if (!canLaunch && !tetherAim) return;
     const h = hero.hand(), a = hero.aim;
     const col = tetherAim ? '#8f8896' : '#e8dccb';
-    for (let i = 1; i <= 6; i++) {
+    const k = world.slowmo ? world.slowmo.k : 0;
+    if (k > 0.05 && canLaunch) {
+      // focused aim: a dotted line out to the full chain length, stopping at stone
+      for (let d = 8; d < CFG.chainLength; d += 4) {
+        const x = h.x + a.x * d, y = h.y + a.y * d;
+        if (world.solidAt(x, y)) { this.px(x - 1, y - 1, '#ffffff', 3, 3); break; }
+        this.g.globalAlpha = k * (1 - d / CFG.chainLength * 0.6);
+        this.px(x, y, (d / 4) % 2 ? '#e8dccb' : '#b9a9a0');
+      }
+      this.g.globalAlpha = 1;
+    } else for (let i = 1; i <= 6; i++) {
       if (tetherAim && i % 2) continue;
       this.px(h.x + a.x * (6 + i * 6), h.y + a.y * (6 + i * 6), col);
     }
     const t = world.aimTarget();
+    if (k > 0.05 && t && t.ref && t.ref.body && canLaunch) {
+      // lock-on brackets around the enemy the throw will connect with
+      const b = t.ref.body, x0 = Math.round(b.x - b.hw - 3), x1 = Math.round(b.x + b.hw + 2), y0 = Math.round(b.y - b.hh - 3), y1 = Math.round(b.y + b.hh + 2);
+      const c = '#f2e6d8';
+      for (const [x, y, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) {
+        this.px(x, y, c); this.px(x + sx, y, c); this.px(x + sx * 2, y, c); this.px(x, y + sy, c); this.px(x, y + sy * 2, c);
+      }
+    }
     if (t && t.ref !== chain.a.ref) {
       const x = Math.round(t.x), y = Math.round(t.y);
       // tether: can the far end actually reach it from what we're hooked to?

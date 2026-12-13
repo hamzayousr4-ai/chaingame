@@ -396,9 +396,7 @@ export class Enemy {
     if (this.type === 'brute' && this.state === 'charge' && r.hitX && Math.abs(vxIn) > 250) {
       this.state = 'recover'; this.timer = 0; this.stun = 1.6; this.cd = 2.5;
       this.body.vx = -sign(vxIn) * 120; this.body.vy = -160;
-      w.damage(this, 25, this.body.x + sign(vxIn) * this.body.hw, this.body.y, -sign(vxIn), 0, 'wall');
-      w.camera.shake(0.5);
-      sfx.thud(800);
+      w.damage(this, 25, this.body.x + sign(vxIn) * this.body.hw, this.body.y, -sign(vxIn), 0, 'wall', { speed: Math.abs(vxIn), material: r.boxX ? r.boxX.mat : 'tower', moverMass: this.body.mass });
     }
     if (this.type === 'flyer' && this.state === 'dive' && (r.hitX || r.hitY)) {
       this.state = 'hover'; this.stun = 0.9; this.cd = rand(1.8, 3);

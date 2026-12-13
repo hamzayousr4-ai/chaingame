@@ -14,6 +14,13 @@ const SLIDERS = [
   ['sliceThreshold', 'Slice threshold', 40, 500, 5, 'px/s'],
   ['aimAssist', 'Aim assist (pad)', 0, 1, 0.05, ''],
   ['tetherTighten', 'Tether winch (body-body)', 0.3, 1, 0.05, 'x'],
+  ['fxShake', 'FX: screen kick', 0, 2, 0.05, 'x'],
+  ['fxHitStopMax', 'FX: hit-stop ceiling', 0, 0.25, 0.01, 's'],
+  ['fxDebris', 'FX: debris amount', 0, 2, 0.05, 'x'],
+  ['fxRecoil', 'FX: chain recoil', 0, 2, 0.05, 'x'],
+  ['fxImpactFrames', 'FX: impact frames (0 off)', 0, 1, 1, ''],
+  ['slowmoScale', 'Air-aim time scale (1 off)', 0.1, 1, 0.05, 'x'],
+  ['slowmoMax', 'Air-aim budget', 0.3, 4, 0.1, 's'],
 ];
 
 const CONTROLS = `
@@ -21,7 +28,7 @@ const CONTROLS = `
     <div><b>Keyboard + mouse</b>
       <p><i>A D</i> move &middot; <i>W / Space</i> jump &middot; <i>S</i> fast-fall</p>
       <p>Hold <i>left click</i> to throw and hold, let go to release</p>
-      <p><i>Right click</i> reel in &middot; <i>Shift</i> yank &middot; <i>E</i> tether</p>
+      <p><i>Right click</i> reel in (in the air with the chain home: slow-mo aim) &middot; <i>Shift</i> yank &middot; <i>E</i> tether</p>
       <p><i>Esc</i> pause</p></div>
     <div><b>Controller</b>
       <p><i>L-stick</i> move &middot; <i>A</i> jump &middot; <i>R-stick</i> aim</p>

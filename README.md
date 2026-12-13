@@ -18,6 +18,7 @@ or use the GitHub Pages build linked in the repo description.
 | Aim | Mouse | Right stick (light aim assist) |
 | Launch, hold, let go to release | Left mouse | RT |
 | Reel / recall (in the air on the ring: zip + vault) | Right mouse | LT |
+| Slow-mo aim (airborne, chain home: hold, then throw) | Right mouse | LT |
 | Yank | Shift | RB |
 | Tether | E (or middle mouse) | LB |
 | Pause / tuning / debug / restart | Esc / T / G / R | Start / View / – / – |

@@ -38,6 +38,15 @@ export const DEFAULTS = {
   whiplashDamage: 0.5,
   diveSpeed: 330,
   tetherTighten: 0.55,
+  // --- impact feedback (all on the tuning panel) ---
+  fxShake: 1.0,          // screen kick strength
+  fxDebris: 1.0,         // particle amount
+  fxImpactFrames: 1,     // 1 = show high-contrast impact frames on crushing hits
+  fxRecoil: 1.0,         // chain recoil / deformation strength
+  fxHitStopMax: 0.14,    // s, ceiling on any single hit-stop
+  // --- air-aim slow motion ---
+  slowmoScale: 0.3,      // time scale while aiming in the air (1 = off)
+  slowmoMax: 1.4,        // s of real time per airborne stretch
   tetherTime: 5,
   yankCooldown: 0.35,
 };

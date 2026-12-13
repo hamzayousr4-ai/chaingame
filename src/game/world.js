@@ -8,6 +8,7 @@ import { Hero } from './hero.js';
 import { Chain } from './chain.js';
 import { Enemy } from './enemies.js';
 import { Waves } from './waves.js';
+import { Impacts } from './impact.js';
 import { Camera, HitStop, Particles } from '../core/fx.js';
 import { approach, clamp, sign } from '../core/math.js';
 import { sfx } from '../core/audio.js';
@@ -33,6 +34,7 @@ export class World {
     this.camera = new Camera();
     this.hitstop = new HitStop();
     this.particles = new Particles();
+    this.impacts = new Impacts(this);
     this.reset();
   }
 
@@ -63,6 +65,9 @@ export class World {
     this.debug = this.debug || false;
     this.banner = null;
     this.doorFx = {};      // door -> warning timer
+    if (this.impacts) this.impacts.reset();
+    this.timeScale = 1;
+    this.slowmo = { k: 0, budget: CFG.slowmoMax, linger: 0, active: false };
   }
 
   startRun() {
@@ -182,10 +187,12 @@ export class World {
       this.handleImpact(e, r, vx, vy);
     }
     for (const c of this.crates) {
-      const b = c.body, vy = b.vy;
+      const b = c.body, vy = b.vy, vx0 = b.vx;
       const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, 0.15);
       b.onGround = r.hitY > 0;
       if (r.hitY > 0 && vy > 200) { sfx.thud(vy * 0.6); this.particles.dust(b.x, b.y + 8, 4); }
+      const cvin = Math.max(r.hitX ? Math.abs(vx0) : 0, r.hitY ? Math.abs(vy) : 0);
+      if ((r.hitX || r.hitY) && c.flung && cvin > 260) this.impacts.hit({ kind: 'env', x: b.x, y: b.y, nx: r.hitX ? -r.hitX : 0, ny: r.hitY ? -r.hitY : 0, speed: cvin, mass: 3, material: 'crate', target: c });
       if (c.flung && b.speed() < 60) c.flung = false;
       c.syncBox();
     }
@@ -204,6 +211,7 @@ export class World {
     this.hero.updateScarf(dt);
     this.waves.update(dt);
     for (const k of Object.keys(this.doorFx)) this.doorFx[k] = Math.max(0, this.doorFx[k] - dt);
+    this.impacts.step(dt);
     for (const m of this.markers) m.t -= dt;
     this.markers = this.markers.filter((m) => m.t > 0);
     for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].dead) this.enemies.splice(i, 1);
@@ -217,25 +225,44 @@ export class World {
       const dmg = (vin - CFG.impactThreshold) * CFG.impactDamage;
       const nx = r.hitX ? -r.hitX : 0, ny = r.hitY ? -r.hitY : 0;
       const px = e.body.x - nx * e.body.hw, py = e.body.y - ny * e.body.hh;
-      this.particles.dust(px, py, 6, 60);
-      this.damage(e, dmg, px, py, nx, ny, 'impact');
+      const box = (Math.abs(r.hitX ? vx : 0) >= Math.abs(r.hitY ? vy : 0) ? r.boxX : r.boxY) || r.boxX || r.boxY;
+      this.damage(e, dmg, px, py, nx, ny, 'impact', { speed: vin, material: box ? box.mat : 'ground', moverMass: e.body.mass });
     }
   }
 
-  damage(e, dmg, x, y, dx, dy, kind) {
+  // AIR-AIM SLOW MOTION
+  // Airborne, chain ready, holding reel (RMB / LT): time eases down to
+  // CFG.slowmoScale so a mid-air throw can be placed. Runs on REAL time, once
+  // per rendered frame, so input and aim stay fully responsive. Each airborne
+  // stretch has a budget (CFG.slowmoMax s); landing or hooking refills it. The
+  // slowdown lingers briefly after the throw so the hit lands in slow motion.
+  updateSlowmo(real, input) {
+    const s = this.slowmo, hero = this.hero, ch = this.chain, hb = hero.body;
+    if (hb.onGround || ch.state === 'hooked') s.budget = CFG.slowmoMax;
+    const ready = ch.state === 'stowed' || (ch.state === 'retract' && ch.canRelaunch());
+    const want = this.state === 'play' && !hero.dead && !hb.onGround && !hero.wallSliding && input.held.reel && ready && s.budget > 0 && CFG.slowmoScale < 1;
+    if (s.active && !want && (ch.state === 'out')) s.linger = 0.22;   // just threw: hold it a moment
+    s.active = want;
+    if (want) s.budget -= real;
+    s.linger = Math.max(0, s.linger - real);
+    if (ch.state === 'hooked' || hb.onGround) s.linger = Math.min(s.linger, 0.06);
+    const target = want || s.linger > 0 ? 1 : 0;
+    s.k += (target - s.k) * Math.min(1, real * (target ? 14 : 7));
+    if (s.k < 0.002) s.k = 0;
+    this.timeScale = 1 - s.k * (1 - CFG.slowmoScale);
+    return this.timeScale;
+  }
+
+  // meta: { speed, source: 'chain' | 'hero' | 'body', material }
+  damage(e, dmg, x, y, dx, dy, kind, meta = {}) {
     if (e.dead || dmg < 0.5) return;
     e.hp -= dmg;
     e.flash = 0.1;
     this.events.push({ t: this.time, type: e.type, kind, dmg: Math.round(dmg), hp: Math.round(e.hp) });
     if (this.events.length > 50) this.events.shift();
-    this.hitstop.add(clamp(0.03 + dmg * 0.0014, 0.03, 0.13) * CFG.hitStop);
-    this.camera.shake(Math.min(0.55, 0.08 + dmg / 140));
-    this.particles.sparks(x, y, dx, dy, Math.min(22, 5 + Math.floor(dmg / 4)), 160 + dmg * 3);
-    if (dmg > 12) this.particles.debris(x, y, e.colors, Math.min(10, Math.floor(dmg / 6)), 120);
-    this.particles.ring(x, y);
-    if (kind === 'slice') sfx.slice(dmg);
-    else if (kind === 'spike') sfx.spike();
-    else sfx.thud(220 + dmg * 6);
+    const ik = kind === 'impact' ? 'env' : kind;
+    this.impacts.hit({ kind: ik, x, y, nx: dx, ny: dy, speed: meta.speed, mass: e.body.mass, moverMass: meta.moverMass,
+      dmg, target: e, source: meta.source, material: meta.material, colors: e.colors });
     if (this.debug) this.markers.push({ kind: 'dmg', x, y: y - 6, v: Math.round(dmg), t: 0.8 });
     if (e.hp <= 0) this.kill(e);
   }
@@ -245,11 +272,12 @@ export class World {
     e.dead = true;
     this.releaseToken(e);
     const b = e.body;
-    this.particles.debris(b.x, b.y, e.colors, e.type === 'brute' ? 26 : 12, e.type === 'brute' ? 220 : 170);
-    this.particles.sparks(b.x, b.y, 0, -1, 10, 200);
-    this.camera.shake(e.type === 'brute' ? 0.6 : 0.25);
-    this.hitstop.add((e.type === 'brute' ? 0.12 : 0.05) * CFG.hitStop);
-    sfx.enemyDie(e.type === 'brute');
+    const big = e.type === 'brute';
+    this.particles.chunks(b.x, b.y, b.vx, b.vy - 100, e.colors, Math.round((big ? 24 : 12) * CFG.fxDebris), big ? 220 : 170);
+    this.particles.sparks(b.x, b.y, 0, -1, 8, 200);
+    this.camera.shake(big ? 0.35 : 0.12);
+    this.hitstop.add(Math.min(CFG.fxHitStopMax, (big ? 0.1 : 0.04) * CFG.hitStop));
+    sfx.enemyDie(big);
     this.kills++;
     this.chain.onEntityRemoved(e);
   }
@@ -260,7 +288,7 @@ export class World {
     ent.flung = true;
     ent.stun = Math.max(ent.stun, 1.0);
     const dmg = (dv - CFG.whiplashThreshold) * CFG.whiplashDamage;
-    this.damage(ent, dmg, ent.body.x, ent.body.y, 0, -1, 'whip');
+    this.damage(ent, dmg, ent.body.x, ent.body.y, 0, -1, 'whip', { speed: dv, source: 'chain' });
     sfx.taut(dv);
   }
 
@@ -300,8 +328,8 @@ export class World {
           const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
           if (jimp * a.invMass > 120) { A.flung = true; if (A.kind !== 'crate') A.stun = Math.max(A.stun, 0.4); }
           if (jimp * b.invMass > 120) { B.flung = true; if (B.kind !== 'crate') B.stun = Math.max(B.stun, 0.4); }
-          if (A.kind !== 'crate') this.damage(A, hit * CFG.bodyHitDamage * clamp(b.mass / a.mass, 0.3, 2), cx, cy, -nx, -ny, 'body');
-          if (B.kind !== 'crate') this.damage(B, hit * CFG.bodyHitDamage * clamp(a.mass / b.mass, 0.3, 2), cx, cy, nx, ny, 'body');
+          if (A.kind !== 'crate') this.damage(A, hit * CFG.bodyHitDamage * clamp(b.mass / a.mass, 0.3, 2), cx, cy, -nx, -ny, 'body', { speed: -vrel, moverMass: b.mass });
+          if (B.kind !== 'crate') this.damage(B, hit * CFG.bodyHitDamage * clamp(a.mass / b.mass, 0.3, 2), cx, cy, nx, ny, 'body', { speed: -vrel, moverMass: a.mass });
           if (A.kind === 'crate' && B.kind === 'crate') sfx.thud(-vrel);
         }
       }
@@ -326,7 +354,7 @@ export class World {
         e.hitCD = 0.25; hero.diveCD = 0.25; hero.inv = Math.max(hero.inv, 0.3);
         hb.vy = -260; hb.vx *= 0.4;
         hero.squash = 0.2;
-        this.damage(e, dmg, (hb.x + e.body.x) / 2, (hb.y + e.body.y) / 2, sign(hb.vx) || 1, 0.3, 'dive');
+        this.damage(e, dmg, (hb.x + e.body.x) / 2, (hb.y + e.body.y) / 2, hb.vx / (sp || 1), hb.vy / (sp || 1), 'dive', { speed: sp, source: 'hero', moverMass: hb.mass });
         continue;
       }
       const ab = e.attackBox();
@@ -345,8 +373,8 @@ export class World {
       if (e.type === 'brute') {
         e.spikeCD = 0.8; e.stun = 1.2; e.flung = true;
         e.body.vy = -430; e.body.vx = (e.body.x < s.x + s.w / 2 ? -1 : 1) * 80;
-        this.damage(e, 70, e.body.x, s.y, 0, -1, 'spike');
-      } else this.damage(e, 999, e.body.x, s.y, 0, -1, 'spike');
+        this.damage(e, 70, e.body.x, s.y, 0, -1, 'spike', { material: 'spike' });
+      } else this.damage(e, 999, e.body.x, s.y, 0, -1, 'spike', { material: 'spike' });
       this.particles.debris(e.body.x, s.y, ['#a8323a', '#6e2a2e'], 8, 160);
     }
     const hb = this.hero.body;

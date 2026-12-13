@@ -5,7 +5,7 @@ import { World } from './game/world.js';
 import { Renderer, RS } from './render/render.js';
 import { Input } from './core/input.js';
 import { UI } from './ui/ui.js';
-import { initAudio } from './core/audio.js';
+import { initAudio, setSlowmo } from './core/audio.js';
 import { loadTuning, CFG } from './game/config.js';
 
 loadTuning();
@@ -89,10 +89,12 @@ function frame(now) {
   if (mode === 'play' || mode === 'title' || mode === 'over') {
     const inp = mode === 'play' ? input : IDLE;
     world.hitstop.update(real);
+    const ts = mode === 'play' ? world.updateSlowmo(real, inp) : 1;
+    setSlowmo(world.slowmo.k);
     if (world.hitstop.active) {
       acc = 0; // frozen: input presses stay queued
     } else {
-      acc += real;
+      acc += real * ts;
       let steps = 0;
       while (acc >= DT && steps < 10 && !window.__game.paused) {
         world.step(DT, inp);
@@ -102,8 +104,11 @@ function frame(now) {
       }
     }
     if (mode !== 'play') input.consume();
-    world.particles.update(world.hitstop.active ? real * 0.15 : real, (x, y) => world.solidAt(x, y));
+    world.particles.update(world.hitstop.active ? real * 0.15 : real * world.timeScale, (x, y) => world.solidAt(x, y));
+    world.camera.scale = CFG.fxShake;
+    world.hitstop.cap = CFG.fxHitStopMax;
     world.camera.update(real);
+    world.impacts.update(real, world.hitstop.active);
     if (world.banner) { world.banner.t -= real; if (world.banner.t <= 0) world.banner = null; }
     if (mode === 'play' && world.state === 'dead') {
       deathTimer += real;
@@ -121,5 +126,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // handy for testing from the console
-window.__game = { world, input, CFG, paused: false, begin, setMode, get mode() { return mode; },
+window.__game = { world, input, CFG, renderer, paused: false, begin, setMode, get mode() { return mode; },
   step: (n = 1) => { for (let i = 0; i < n; i++) { world.step(DT, input); input.consume(); } } };

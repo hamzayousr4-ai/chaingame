@@ -41,7 +41,7 @@ Ground floor, two floating ledges (left-high, right-low), a central stone pillar
 After wave 5: a "Cleared" screen with time and hits taken. R restarts.
 
 ## 6. Game feel
-Hit-stop scaled by impact (30–120 ms). Trauma-based screen shake. Knockback along the impact normal. Pixel spark particles plus a brief flash on the hit enemy. Chain links clink when slack and go taut with a snap. All sound is generated live with WebAudio: whoosh (pitch follows head speed), clink, taut snap, slice, thud (scaled by impact), yank crack, spike hit, hurt, wave start and clear.
+All collision feedback runs through the impact director (see v0.6): tiered hit-stop, directional camera kick, bursts, debris, chain recoil, impact poses and impact frames. Air-aim slow motion on right mouse / LT. Knockback along the impact normal. Pixel spark particles plus a brief flash on the hit enemy. Chain links clink when slack and go taut with a snap. All sound is generated live with WebAudio: whoosh (pitch follows head speed), clink, taut snap, slice, thud (scaled by impact), yank crack, spike hit, hurt, wave start and clear.
 
 ## 7. Controls
 | Action | Keyboard + mouse | Controller |
@@ -118,6 +118,31 @@ Changes made while building, after physics testing showed problems with the v0.1
 - **Art:** the moonlit palette and set dressing from `art/reference/world-mood-target.png`: violet sky, big moon, drifting clouds, castle and aqueduct in layered fog with slight parallax, chunky stone with hanging trim, ivy, torn red banners, swaying lanterns and a brazier with warm light, a statue, dark foreground foliage, drifting motes. The hero sprite is the user's `art/reference/keeper-sprite.png`, used pixel-for-pixel for the head-to-hips (drawn chain removed). The legs are drawn in code in its colours so they animate. The game renders at **2× (960×540)** so the hero keeps that detail, while the world and physics stay 480×270 units. A stowed chain hangs behind the hero; a thrown one is drawn in front.
 - **Next:** enemies still use the old simple sprites and should get the same art treatment.
 
-**Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `render/` (`scene.js` moonlit keep, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.
+### v0.6: backdrop, impact system, air-aim slow motion
+- **Backdrop:** the user's painted backdrop (`art/reference/backdrop.png`) is the sky and distance layer (resampled to 500×282 world px, 48 colours, slight parallax, fog band in front). The arena stone is hand-shaded to sit at the same level of detail: irregular bricks with lit edges, chips, cracks and missing stones, lumpy capstones with pale grass, crumbled ledge ends, grime and ambient-occlusion toward the floor and under ledges, and ivy on the tower faces.
+- **Impact director (`src/game/impact.js`):** every significant collision (scythe slice or stab, a flung body hitting stone, bodies hitting each other, a dive, an armour clang, spikes) goes through `impacts.hit()`. It rates intensity 0–1 from relative speed above a per-kind floor, the target's weight and the mover's momentum (speed × √mass). That picks one of four responses:
+  - **light** (< 0.3): sparks, a 1-frame flash, about 20 ms of hit-stop, no shake.
+  - **heavy** (< 0.7): pixel streak burst, chips in the enemy's colours, chain recoil, an impact pose (squash along the hit), 40–80 ms stop, and a small directional camera kick.
+  - **crush** (≥ 0.7): all of heavy, plus a **two-beat impact frame**. The scene drops to near-black with white silhouettes of the Keeper, the chain and an exaggerated (×1.3, stretched along the hit) struck enemy, a jagged red/white pixel starburst and speed lines. Then the frame inverts for the second beat. About 75 ms in real time.
+  - **env**: stone chips in that surface's lit tones, dust sprayed along the wall plane, a crack decal that fades over about 4 s, the impact pose, and a kick along the normal. Very hard slams also get the impact frame.
+- **Rules:**
+  - One response per (target, kind) per 0.12 s, so the same collision never answers twice.
+  - Hit-stop takes the max and never sums. It is capped (`fxHitStopMax`) and damped to 35% if another stop ended within 80 ms.
+  - Impact frames have a 0.6 s cooldown, so combos don't strobe.
+  - Shake is a capped, spring-damped directional kick, with only a little random trauma for deaths and brute slams.
+  - Hit-stop freezes the simulation only. Audio, particles (at 15%), camera, rendering and input keep running, and presses during a stop are queued.
+- **Chain recoil:** on a chain hit, the links near the head get a backward kick and an alternating kink (Verlet offset), flash white for a couple of frames, and the blade jolts back.
+- **Air-aim slow motion:**
+  - **Trigger:** airborne (not wall-sliding) with the chain home, hold right mouse / LT.
+  - **Ramp:** time eases to ×0.3 in about 0.1 s.
+  - **Budget:** 1.4 s of real time per airborne stretch, refilled on landing or hooking.
+  - **Aim:** while slowed, the aim shows a dotted line out to full chain length (stopping at stone) and lock-on brackets on the enemy the throw will connect with.
+  - **After the throw:** the slowdown holds for 0.22 s so the hit lands in slow motion.
+  - **Feedback:** a dithered vignette closes in, the mix is low-passed (never paused), and a thin bar under the Keeper shows the remaining budget.
+  - **Timing:** slow motion scales the simulation's clock. Input and aim are read every rendered frame.
+- **Tuning panel** gained: screen kick, hit-stop ceiling, debris amount, chain recoil, impact frames on/off, air-aim time scale (1 = off), air-aim budget.
+- Flyers got a dark outline and a pale rim so they read against the painted sky and the moon.
+
+**Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `impact.js` (impact director), `render/` (`scene.js` moonlit keep + backdrop, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).

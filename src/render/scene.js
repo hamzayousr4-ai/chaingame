@@ -14,6 +14,7 @@
 //   [entities drawn by Renderer]
 //   foreground foliage, lights, vignette
 import { W, H, GROUND_Y, WALL_L, WALL_R, PIT } from '../game/arena.js';
+import { BACKDROP } from './backdrop-data.js';
 
 export const SC = {
   sky: ['#1b1527', '#211a2e', '#282036', '#30273f', '#393048', '#433953', '#4e435f', '#5a4e6b', '#665a77', '#716585'],
@@ -22,9 +23,9 @@ export const SC = {
   far: '#3e3450', farL: '#4a3f5c', farWin: '#6b4a52',
   mid: '#2a2236', midL: '#352c43',
   fog: '#6a5c80',
-  stone: '#3a3042', stoneD: '#2a2231', mortar: '#211a27', stoneL: '#55485c', stoneT: '#796a80', speck: '#463b4f',
-  ivy: '#2a2633', ivyL: '#3a3446', leaf: '#46405a',
-  fg: '#120e17',
+  stone: '#2a2033', stoneD: '#1e1626', mortar: '#110c17', stoneL: '#3f3149', stoneT: '#5f4b63', speck: '#33283d', stoneH: '#7c6479',
+  ivy: '#241c2c', ivyL: '#33293c', leaf: '#46384f', grass: '#a8909f', grassD: '#6a5468',
+  fg: '#0d0912',
   banner: '#6a1c28', bannerL: '#8c2a38', bannerD: '#4a1018', emblem: '#d8b0a4',
   iron: '#7a7282', ironL: '#b6aebd', ironD: '#3a3341',
   warm: '#ffcf8a', warmD: '#e08a4a',
@@ -57,139 +58,13 @@ export class Scene {
 
   build(world) {
     this.world = world;
-    this.buildSky();
-    this.buildClouds();
-    this.buildFar();
-    this.buildMid();
+    this.backdrop = new Image();
+    this.backdrop.src = BACKDROP;
     this.buildFog();
     this.buildArena(world);
     this.buildForeground();
     this.buildGlows();
     this.built = true;
-  }
-
-  // ---------------- sky & moon ----------------
-  buildSky() {
-    const c = canvas(W + 16, H), g = c.getContext('2d', { willReadFrequently: true });
-    const n = SC.sky.length;
-    for (let y = 0; y < H; y++) {
-      const f = Math.min(n - 1.001, (y / 230) * (n - 1));
-      const i = Math.floor(f), t = f - i;
-      for (let x = 0; x < c.width; x++) {
-        const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5][(y & 3) * 4 + (x & 3)] / 16;
-        g.fillStyle = SC.sky[t > bayer ? i + 1 : i];
-        g.fillRect(x, y, 1, 1);
-      }
-    }
-    const rnd = seeded(3);
-    for (let i = 0; i < 70; i++) {
-      const x = Math.floor(rnd() * c.width), y = Math.floor(rnd() * 120);
-      g.fillStyle = rnd() > 0.85 ? '#b8acc8' : '#7d7192'; g.fillRect(x, y, 1, 1);
-    }
-    // moon: big and pale, the scene's key light
-    const mx = 368, my = 60, r = 30;
-    tint(g, mx - 80, my - 80, 160, 160, SC.moonGlow, (x, y) => { const d = Math.hypot(x - mx, y - my); return d < r ? 0 : Math.max(0, 1 - (d - r) / 70) * 0.5; });
-    const rm = seeded(9);
-    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
-      const d = Math.hypot(x, y);
-      if (d > r) continue;
-      let col = SC.moon;
-      if (x + y > r * 0.9) col = SC.moonS;        // soft shading bottom-right
-      if (d > r - 1.2) col = SC.moonS;
-      g.fillStyle = col; g.fillRect(mx + x, my + y, 1, 1);
-    }
-    // soft maria (dark seas) instead of crater rings: a few dithered patches
-    for (let i = 0; i < 6; i++) {
-      const a = rm() * Math.PI * 2, rr = rm() * (r - 10), cr = 4 + rm() * 7;
-      const cx = mx + Math.cos(a) * rr, cy = my + Math.sin(a) * rr;
-      for (let y = -cr; y <= cr; y++) for (let x = -cr; x <= cr; x++) {
-        const d = Math.hypot(x, y) / cr;
-        const px = Math.round(cx + x), py = Math.round(cy + y);
-        if (d > 1 || Math.hypot(px - mx, py - my) > r - 2) continue;
-        if (d > 0.6 && ((px + py) & 1)) continue;          // dithered edge
-        g.fillStyle = d < 0.5 ? SC.moonD : SC.moonS;
-        g.fillRect(px, py, 1, 1);
-      }
-    }
-    this.sky = c;
-  }
-
-  buildClouds() {
-    const c = canvas(W * 2, 140), g = c.getContext('2d');
-    const rnd = seeded(21);
-    const puff = (x, y, w, h, col) => {
-      for (let i = 0; i < w; i += 3) {
-        const hh = Math.round(h * (0.4 + 0.6 * Math.sin((i / w) * Math.PI)) + rnd() * 2);
-        g.fillStyle = col; g.fillRect(x + i, y + h - hh, 4, hh);
-      }
-    };
-    for (let k = 0; k < 9; k++) {
-      const x = Math.floor(rnd() * W * 2), y = 30 + Math.floor(rnd() * 80), w = 40 + Math.floor(rnd() * 70), h = 6 + Math.floor(rnd() * 8);
-      puff(x, y, w, h, SC.cloud);
-      puff(x + 6, y - 3, w - 12, h - 2, SC.cloudL);
-      if (x + w > W * 2) { puff(x - W * 2, y, w, h, SC.cloud); puff(x + 6 - W * 2, y - 3, w - 12, h - 2, SC.cloudL); }
-    }
-    this.clouds = c;
-  }
-
-  // far castle with spires and the long aqueduct
-  buildFar() {
-    const c = canvas(W + 32, H), g = c.getContext('2d', { willReadFrequently: true });
-    const rnd = seeded(5);
-    g.fillStyle = SC.far;
-    // aqueduct across the whole view
-    const ay = 160;
-    g.fillRect(0, ay, c.width, 8);
-    for (let x = -10; x < c.width; x += 38) {
-      g.fillRect(x, ay + 8, 8, H);
-      for (let i = 0; i < 30; i++) {
-        const t = (i / 30) * Math.PI, yy = ay + 8 + (1 - Math.sin(t)) * 0 + Math.sin(t) * 14;
-        g.fillRect(x + 8 + i, ay + 8, 1, Math.max(0, 14 - Math.sin(t) * 14 + 1));
-        void yy;
-      }
-    }
-    // balustrade on the aqueduct
-    for (let x = 0; x < c.width; x += 3) g.fillRect(x, ay - 3, 1, 3);
-    g.fillRect(0, ay - 4, c.width, 1);
-    // the castle: a cluster of spires, centred a little right of the moon
-    const cx = 300;
-    const block = (x, y, w, h) => g.fillRect(x, y, w, h);
-    block(cx - 60, 110, 120, 60);
-    block(cx - 30, 80, 60, 40);
-    block(cx - 12, 46, 24, 40);
-    const spire = (x, y, w, h) => { for (let i = 0; i < h; i++) { const ww = Math.max(1, Math.round(w * (1 - i / h))); g.fillRect(x + Math.round((w - ww) / 2), y - i, ww, 1); } };
-    spire(cx - 12, 46, 24, 26);
-    spire(cx - 34, 80, 12, 18); spire(cx + 22, 80, 12, 18);
-    spire(cx - 60, 110, 14, 16); spire(cx + 46, 110, 14, 16);
-    block(cx - 6, 18, 2, 6);
-    // side towers
-    for (const tx of [cx - 110, cx + 86]) { block(tx, 100, 22, 70); spire(tx, 100, 22, 20); }
-    // battlements
-    for (let x = cx - 60; x < cx + 60; x += 4) block(x, 106, 2, 4);
-    // a few dim warm windows
-    g.fillStyle = SC.farWin;
-    for (let i = 0; i < 9; i++) g.fillRect(cx - 50 + Math.floor(rnd() * 100), 90 + Math.floor(rnd() * 60), 1, 2);
-    // lit edge from the moon (left side of shapes facing the moon is lit)
-    this.far = c;
-  }
-
-  buildMid() {
-    const c = canvas(W + 64, H), g = c.getContext('2d');
-    g.fillStyle = SC.mid;
-    // broken arches marching across low in the background
-    for (let x = 40; x < c.width; x += 110) {
-      const top = 176 + ((x * 7) % 13);
-      g.fillRect(x, top, 10, H);
-      g.fillRect(x + 70, top + 4, 10, H);
-      for (let i = 0; i <= 80; i++) {
-        const t = (i / 80) * Math.PI;
-        if (i > 56 && (x / 110) % 2 === 1) break; // some are broken
-        g.fillRect(x + i, Math.floor(top - Math.sin(t) * 22), 1, 7);
-      }
-    }
-    g.fillStyle = SC.midL;
-    for (let x = 40; x < c.width; x += 110) g.fillRect(x, 176 + ((x * 7) % 13), 1, H);
-    this.mid = c;
   }
 
   buildFog() {
@@ -211,17 +86,49 @@ export class Scene {
     const c = canvas(W, H), g = c.getContext('2d');
     const rnd = seeded(11);
     const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
-    const bricks = (x0, y0, w, h, bw, bh, ox = 0) => {
-      P(x0, y0, SC.stone, w, h);
-      for (let y = 0; y < h; y++) {
-        const row = Math.floor((y + oyOf(y0)) / bh);
-        if ((y + oyOf(y0)) % bh === 0) { P(x0, y0 + y, SC.mortar, w, 1); continue; }
-        const off = (row % 2) * Math.floor(bw / 2) + ox;
-        for (let x = 0; x < w; x++) if ((x + off) % bw === 0) P(x0 + x, y0 + y, SC.mortar);
+    // Hand-shaded bricks: each brick gets its own tone, a lit top-left edge,
+    // a shadowed bottom-right edge, the odd chipped corner, crack or missing
+    // brick. Matches the chunky ruin stonework in the backdrop.
+    const bricks = (x0, y0, w, h, bw, bh) => {
+      P(x0, y0, SC.mortar, w, h);
+      for (let r = 0, y = y0; y < y0 + h; r++, y += bh) {
+        let x = x0 - ((r % 2) ? Math.floor(bw / 2) : 0) - Math.floor(rnd() * 3);
+        while (x < x0 + w) {
+          const bwi = bw - 2 + Math.floor(rnd() * 5);
+          const bx0 = Math.max(x0, x), bx1 = Math.min(x0 + w, x + bwi - 1);
+          const by0 = y, by1 = Math.min(y0 + h, y + bh - 1);
+          if (bx1 - bx0 >= 1 && by1 - by0 >= 1) {
+            const roll = rnd();
+            if (roll < 0.025) {
+              P(bx0, by0, '#0c0811', bx1 - bx0, by1 - by0);                 // missing brick
+              P(bx0, by0, SC.stoneD, bx1 - bx0, 1);
+            } else {
+              const tone = roll < 0.3 ? SC.stone : roll < 0.55 ? SC.speck : roll < 0.8 ? SC.stoneD : roll < 0.9 ? '#251c2d' : SC.stone;
+              P(bx0, by0, tone, bx1 - bx0, by1 - by0);
+              if (rnd() < 0.7) P(bx0, by0, SC.stoneL, bx1 - bx0 - (rnd() < 0.5 ? 1 : 0), 1);   // lit top edge (not always)
+              if (rnd() < 0.45) P(bx0, by0, SC.stoneL, 1, by1 - by0);                        // lit left edge
+              P(bx0, by1 - 1, SC.stoneD, bx1 - bx0, 1);                     // shadowed bottom
+              if (rnd() < 0.35) P(bx0 + 1 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 2)), by0 + 1 + Math.floor(rnd() * Math.max(1, by1 - by0 - 2)), SC.speck);
+              if (rnd() < 0.25) P(bx1 - 1, by0, SC.mortar);                  // chipped corner
+              if (rnd() < 0.12) {                                            // hairline crack
+                let cx = bx0 + 2 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 4)), cy = by0 + 1;
+                for (let k = 0; k < by1 - by0 - 1; k++) { P(cx, cy + k, SC.mortar); if (rnd() < 0.5) cx += rnd() < 0.5 ? 1 : -1; }
+              }
+              if (rnd() < 0.06) P(bx0 + 1, by0 + 1, SC.stoneH);              // a glint of moonlight
+            }
+          }
+          x += bwi;
+        }
       }
-      for (let i = 0; i < (w * h) / 30; i++) P(x0 + Math.floor(rnd() * w), y0 + Math.floor(rnd() * h), rnd() > 0.5 ? SC.speck : SC.stoneD);
-      // chipped brick faces: a lighter pixel at the top-left of some bricks
-      for (let i = 0; i < (w * h) / 90; i++) P(x0 + Math.floor(rnd() * w), y0 + Math.floor(rnd() * h), SC.stoneL);
+    };
+    // pale grass tufts like the backdrop's
+    const tuft = (x, y) => {
+      const n = 2 + Math.floor(rnd() * 3);
+      for (let i = 0; i < n; i++) {
+        const hgt = 2 + Math.floor(rnd() * 3);
+        const lean = rnd() < 0.5 ? -1 : 1;
+        for (let k = 0; k < hgt; k++) P(x + i * 2 - n + (k > hgt / 2 ? lean : 0), y - 1 - k, k > hgt - 2 ? SC.grass : SC.grassD);
+      }
     };
     const oyOf = () => 0;
     const trim = (x0, x1, y) => {
@@ -249,7 +156,7 @@ export class Scene {
       if (x1 <= x0 || y1 <= y0) continue;
       if (s.mat === 'pitfloor') { P(x0, y0, '#140f18', x1 - x0, y1 - y0); continue; }
       if (s.mat === 'tower') {
-        bricks(x0, y0, x1 - x0, y1 - y0, 12, 8);
+        bricks(x0, y0, x1 - x0, y1 - y0, 10, 6);
         const face = s.side < 0 ? x1 - 1 : x0;
         P(face, y0, SC.stoneL, 1, y1 - y0);                       // moonlit inner edge
         P(s.side < 0 ? x1 - 2 : x0 + 1, y0, SC.stone, 1, y1 - y0);
@@ -272,11 +179,18 @@ export class Scene {
         P(x0, y0, SC.stoneL, 1, y1 - y0); P(x1 - 1, y0, SC.stoneD, 1, y1 - y0);
         continue;
       }
-      bricks(x0, y0, x1 - x0, y1 - y0, s.mat === 'ground' ? 16 : 12, s.mat === 'ground' ? 8 : 6);
-      // lit top edge on walkable surfaces
+      bricks(x0, y0, x1 - x0, y1 - y0, s.mat === 'ground' ? 12 : 10, s.mat === 'ground' ? 7 : 5);
+      // capstone: a lit, slightly lumpy top edge on walkable surfaces
       P(x0, s.y, SC.stoneT, x1 - x0, 1);
       P(x0, s.y + 1, SC.stoneL, x1 - x0, 1);
-      for (let x = x0; x < x1; x++) if (rnd() > 0.8) P(x, s.y + 2, SC.stoneL);
+      for (let x = x0; x < x1; x++) { if (rnd() > 0.8) P(x, s.y + 2, SC.stoneL); if (rnd() > 0.93) P(x, s.y - 1, SC.stoneT, 1 + Math.floor(rnd() * 3), 1); }
+      for (let x = x0 + 3; x < x1 - 3; x += 9 + Math.floor(rnd() * 20)) if (rnd() < 0.6) tuft(x, s.y);
+      // crumbly ends on free-standing ledges and beams
+      if (s.mat === 'ledge' || s.mat === 'beam') {
+        const endX = s.x + s.w / 2 < W / 2 ? x1 - 1 : x0;
+        const dir = s.x + s.w / 2 < W / 2 ? -1 : 1;
+        for (let y = s.y; y < y1; y++) { const bite = Math.floor(rnd() * 3); for (let k = 0; k < bite; k++) g.clearRect(endX + dir * k, y, 1, 1); }
+      }
       if (s.mat === 'ledge' || s.mat === 'beam') {
         P(x0, y1 - 1, SC.stoneD, x1 - x0, 1);
         trim(x0 + 2, x1 - 2, y1);
@@ -343,6 +257,30 @@ export class Scene {
       P(ex, ey - 5, SC.emblem, 1, 11); P(ex - 5, ey, SC.emblem, 11, 1);
       P(ex - 2, ey - 2, SC.emblem, 5, 5); P(ex - 1, ey - 1, SC.banner, 3, 3); P(ex, ey, SC.emblem);
     }
+    // grime: stone darkens toward the floor and under every overhang (ambient occlusion)
+    const shade = (x0, y0, w, h, k) => tint(g, Math.max(0, x0), Math.max(0, y0), Math.min(W, x0 + w) - Math.max(0, x0), Math.min(H, y0 + h) - Math.max(0, y0), '#0a0610', k);
+    shade(0, 150, WALL_L, GROUND_Y - 150, (x, y) => (y - 150) / (GROUND_Y - 150) * 0.45 * (g.getImageData ? 1 : 1));
+    shade(WALL_R, 150, W - WALL_R, GROUND_Y - 150, (x, y) => (y - 150) / (GROUND_Y - 150) * 0.45);
+    shade(0, GROUND_Y + 4, W, H - GROUND_Y - 4, (x, y) => Math.min(0.55, (y - GROUND_Y) / 40));
+    for (const sld of world.staticSolids) {
+      if (sld.mat !== 'ledge' && sld.mat !== 'beam') continue;
+      // the wall just under a ledge sits in its shadow
+      const tx = sld.x < W / 2 ? 0 : WALL_R, tw = sld.x < W / 2 ? WALL_L : W - WALL_R;
+      shade(tx, sld.y + sld.h, tw, 14, (x, y) => 0.5 * (1 - (y - sld.y - sld.h) / 14));
+    }
+    // ivy creeping down the tower faces
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 4; k++) {
+        const fx = side < 0 ? WALL_L - 2 - Math.floor(rnd() * 10) : WALL_R + 1 + Math.floor(rnd() * 10);
+        const fy = 20 + Math.floor(rnd() * 180), L = 10 + Math.floor(rnd() * 26);
+        let vx = fx;
+        for (let j = 0; j < L; j++) {
+          P(vx, fy + j, j % 3 ? SC.ivy : SC.ivyL);
+          if (rnd() < 0.3) P(vx + (rnd() < 0.5 ? -1 : 1), fy + j, SC.leaf);
+          if (rnd() < 0.15) vx += rnd() < 0.5 ? -1 : 1;
+        }
+      }
+    }
     this.arena = c;
   }
 
@@ -388,15 +326,14 @@ export class Scene {
     const hero = world.hero.body;
     const px = (hero.x - W / 2), py = (hero.y - H / 2);
     g.setTransform(RS, 0, 0, RS, 0, 0);
-    g.drawImage(this.sky, Math.round(-8 - px * 0.01), 0);
-    const cx = (t * 3) % (W * 2);
-    g.drawImage(this.clouds, Math.round(-cx), 0); g.drawImage(this.clouds, Math.round(W * 2 - cx), 0);
-    g.drawImage(this.far, Math.round(-16 - px * 0.025), Math.round(-py * 0.01));
-    const fa = (t * 5) % (W * 2);
-    g.drawImage(this.fogA, Math.round(-fa), 150); g.drawImage(this.fogA, Math.round(W * 2 - fa), 150);
-    g.drawImage(this.mid, Math.round(-32 - px * 0.06), Math.round(-py * 0.02));
-    const fb = (t * 9) % (W * 2);
-    g.drawImage(this.fogB, Math.round(-fb), 200); g.drawImage(this.fogB, Math.round(W * 2 - fb), 200);
+    g.fillStyle = '#16101d'; g.fillRect(0, 0, W, H);
+    // the backdrop drifts a few pixels against the hero for depth
+    if (this.backdrop.complete) g.drawImage(this.backdrop, Math.round(-10 - px * 0.035), Math.round(-6 - py * 0.03));
+    // a slow fog band drifting through the lower backdrop
+    const fa = (t * 6) % (W * 2);
+    g.globalAlpha = 0.55;
+    g.drawImage(this.fogA, Math.round(-fa), 172); g.drawImage(this.fogA, Math.round(W * 2 - fa), 172);
+    g.globalAlpha = 1;
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
     g.drawImage(this.arena, 0, 0);
     this.drawAnimatedDecor(g, world, t);

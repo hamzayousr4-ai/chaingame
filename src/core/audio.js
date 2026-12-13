@@ -4,6 +4,9 @@
 
 let ctx = null, master = null, noiseBuf = null;
 let muted = false;
+let lowpass = null;
+// Slow-motion muffles the mix a little (audio keeps playing at normal speed).
+export function setSlowmo(k) { if (lowpass && ctx) lowpass.frequency.setTargetAtTime(20000 - 17500 * k, ctx.currentTime, 0.05); }
 try { muted = localStorage.getItem('chaingame.muted') === '1'; } catch (e) { /* ignore */ }
 export function isMuted() { return muted; }
 export function setMuted(m) {
@@ -23,7 +26,8 @@ export function initAudio() {
   comp.attack.value = 0.003; comp.release.value = 0.12;
   master = ctx.createGain();
   master.gain.value = muted ? 0 : 0.55;
-  master.connect(comp); comp.connect(ctx.destination);
+  lowpass = ctx.createBiquadFilter(); lowpass.type = 'lowpass'; lowpass.frequency.value = 20000; lowpass.Q.value = 0.5;
+  master.connect(lowpass); lowpass.connect(comp); comp.connect(ctx.destination);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -154,6 +158,13 @@ export const sfx = {
     if (!throttle('land', 0.08)) return;
     const t = ctx.currentTime;
     noise(t, 0.06, 'lowpass', 600, 0.8, Math.min(0.2, v / 3000));
+  },
+  crush() {
+    if (!throttle('crush', 0.25)) return;
+    const t = ctx.currentTime;
+    tone(t, 'sine', 70, 32, 0.35, 0.45);
+    noise(t, 0.25, 'lowpass', 500, 0.9, 0.35, 0.001, 90);
+    noise(t, 0.06, 'highpass', 4000, 0.8, 0.25);
   },
   scrape(speed) {
     if (!throttle('scrape', 0.09)) return;
