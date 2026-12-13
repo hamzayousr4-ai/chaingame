@@ -208,6 +208,21 @@ Planned, in order:
 3. **A living world:**
    - bats bursting off ledges, dust falling on hard landings, rats scattering, flickering candles in alcoves
    - chains you can knock, banners that sway as you swing past
+3a. **A real environment, not flat floors (user: "like Dead Cells: not just flat floors, an actual environment"). THE PRIORITY of the art pass:**
+   - **Uneven ground:**
+     - Floors rise and fall in steps, mounds, stairs, raised platforms, sunken pits and rubble heaps.
+     - No long flat slabs; the silhouette of the terrain should be interesting on its own.
+     - Physics: build terrain from many small boxes, give the hero and enemies an auto step-up for edges up to about 6–8 px, and add true slopes later if needed.
+   - **Organic silhouettes:**
+     - Broken, irregular edges on every surface: overhanging rock lips, stalactites, crumbled corners, roots poking out.
+     - These are drawn over the collision boxes, so the shape reads as natural while collision stays simple.
+   - **Rooms with structure:**
+     - multi-level spaces, arches you walk under, alcoves, balconies, staircases, bridges, collapsed floors, pillars you pass behind
+   - **Props integrated into the space:**
+     - barrels, tables, bookcases, chains, candles, bones, weapon racks, gibbets, broken statues, scaffolding
+     - some are solid or interactive (break them, pull them, swing them into enemies)
+   - Each area gets its own terrain character: the yard (rubble and grass mounds), the bridge (broken arches and collapsed stone), the Well (wet stairs and pipes), the shaft (scaffolding), the rampart (crenellations and stairs), the Hall (pews, an altar, a throne dais).
+   - This will need a level-building tool (a tile/terrain format in the level files) rather than hand-placed rectangles. Build that first.
 3b. **Depth, not flat stone (user: "everything is just flat stone"):**
    - **Layers behind the playfield:** darker, slightly blurred-by-palette back walls with arches, broken windows showing sky, pillars and buttresses, scrolling in parallax between the stone and the backdrop. Rooms should feel like inside a building, not a wall pasted on the sky.
    - **Foreground layers:** dark silhouettes passing in front of the camera (pillars, hanging chains, rubble, vines) that scroll faster than the playfield.
