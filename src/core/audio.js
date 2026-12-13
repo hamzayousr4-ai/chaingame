@@ -281,3 +281,68 @@ for (const k of Object.keys(sfx)) {
   const f = sfx[k];
   sfx[k] = (...args) => { if (ctx && ctx.state === 'running') { try { f(...args); } catch (e) { /* ignore */ } } };
 }
+
+
+// ---------------- music ----------------
+// Generated, like everything else: a dark D-minor drone with slow bell notes
+// while you explore, and a pulsing low ostinato with a heartbeat drum that
+// fades in when a fight starts. It goes through the same master bus, so mute
+// and the slow-motion muffle apply to it too.
+const SCALE = [146.83, 174.61, 196.0, 220.0, 261.63, 293.66, 349.23, 392.0];   // D F G A C D F G
+export const music = {
+  on: false, intensity: 0, want: 0, next: 0, beat: 0, bus: null, fight: null, drone: [],
+  start() {
+    if (!ctx || this.on) return;
+    this.on = true;
+    this.bus = ctx.createGain(); this.bus.gain.value = 0.0001; this.bus.connect(master);
+    this.bus.gain.setTargetAtTime(0.22, ctx.currentTime, 2);
+    this.fight = ctx.createGain(); this.fight.gain.value = 0.0001; this.fight.connect(this.bus);
+    // drone: D and A, slightly detuned, through a dark filter that breathes
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380; f.Q.value = 2; f.connect(this.bus);
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 160; lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+    for (const [fr, type, vol] of [[73.42, 'sawtooth', 0.12], [73.9, 'sawtooth', 0.1], [110, 'triangle', 0.12], [36.7, 'sine', 0.3]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = fr; g.gain.value = vol; o.connect(g); g.connect(f); o.start(); this.drone.push(o);
+    }
+    this.next = ctx.currentTime + 0.5;
+    this.timer = setInterval(() => this.tick(), 100);
+  },
+  setIntensity(k) { this.want = k; },
+  bell(t, fr, vol) {
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = fr; o2.type = 'sine'; o2.frequency.value = fr * 2.76;
+    const g2 = ctx.createGain(); g2.gain.value = 0.25;
+    o.connect(g); o2.connect(g2); g2.connect(g); g.connect(this.bus);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.2);
+    o.start(t); o2.start(t); o.stop(t + 3.3); o2.stop(t + 3.3);
+  },
+  thump(t, vol) {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
+    o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g); g.connect(this.fight); o.start(t); o.stop(t + 0.35);
+  },
+  pluck(t, fr, vol) {
+    const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.value = fr; f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(220, t + 0.25);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    o.connect(f); f.connect(g); g.connect(this.fight); o.start(t); o.stop(t + 0.35);
+  },
+  tick() {
+    if (!ctx || ctx.state !== 'running') return;
+    this.intensity += (this.want - this.intensity) * 0.08;
+    this.fight.gain.setTargetAtTime(Math.max(0.0001, this.intensity * 0.9), ctx.currentTime, 0.3);
+    const spb = 60 / 92 / 2;   // eighth notes at 92 bpm
+    while (this.next < ctx.currentTime + 0.3) {
+      const t = this.next, b = this.beat;
+      // calm: an occasional bell from the scale
+      if (b % 8 === 0 && Math.random() < (this.intensity > 0.5 ? 0.3 : 0.45)) this.bell(t, SCALE[Math.floor(Math.random() * SCALE.length)] * (Math.random() < 0.3 ? 2 : 1), 0.06);
+      // fight: heartbeat drum and a low minor ostinato
+      if (this.intensity > 0.05) {
+        if (b % 8 === 0 || b % 8 === 3) this.thump(t, b % 8 === 0 ? 0.5 : 0.32);
+        const pat = [73.42, 73.42, 87.31, 73.42, 98.0, 73.42, 87.31, 65.41];
+        if (b % 2 === 0) this.pluck(t, pat[(b / 2) % 8] * (Math.floor(b / 32) % 2 ? 1.122 : 1), 0.09);
+      }
+      this.next += spb; this.beat++;
+    }
+  },
+};

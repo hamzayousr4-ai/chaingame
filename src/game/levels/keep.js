@@ -45,7 +45,8 @@ export function buildKeep() {
     // rampart walkway = the bridge's ceiling, with a gap
     { x: 408, y: 210, w: 312, h: 26, mat: 'rampart' },
     { x: 804, y: 210, w: 96, h: 26, mat: 'rampart' },
-    { x: 588, y: 236, w: 64, h: 56, mat: 'aqueduct' },          // broken span over the chasm
+    { x: 588, y: 236, w: 64, h: 64, mat: 'aqueduct' },          // broken span over the chasm
+    { x: 520, y: 446, w: 40, h: 54, mat: 'ground' },            // a raised step at the chasm's lip: swing from here
     // yard
     { x: 150, y: 440, w: 80, h: 10, mat: 'ledge' },
     { x: 250, y: 330, w: 110, h: 10, mat: 'beam' },
@@ -83,7 +84,7 @@ export function buildKeep() {
     breakables: [{ id: 'CR', x: 1100, y: 410, w: 16, h: 90, need: 1250 }],
     rings: [
       { x: 305, y: 400, r: 5, hangFrom: 340 },
-      { x: 620, y: 380, r: 5, hangFrom: 292 },
+      { x: 620, y: 372, r: 5, hangFrom: 300 },
       { x: 1000, y: 225, r: 5, hangFrom: 160 },
       { x: 762, y: 120, r: 5, hangFrom: 60 },
       { x: 110, y: 112, r: 5, hangFrom: 70 },
@@ -91,7 +92,7 @@ export function buildKeep() {
       { x: 200, y: 96, r: 5, hangFrom: 38 },
     ],
     spikes: [{ x: 561, y: 561, w: 118, h: 9 }, { x: 171, y: 235, w: 58, h: 9 }],
-    crates: [{ x: 520, y: 492 }, { x: 1076, y: 492 }, { x: 110, y: 202 }],
+    crates: [{ x: 500, y: 492 }, { x: 1076, y: 492 }, { x: 110, y: 202 }],
     cages: [{ x: 730, top: 236, len: 130 }, { x: 70, top: 70, len: 40 }],
     doors: {
       F_L: { x: 24, y: 210, side: -1, wall: 16 },
@@ -122,8 +123,8 @@ export function buildKeep() {
           { type: 'grunt', x: 800, y: 430, patrol: [768, 832] },
           { type: 'flyer', x: 720, y: 330, patrol: [650, 860] },
         ], [
-          { type: 'grunt', drop: [730, 810, 214] },
-          { type: 'grunt', drop: [730, 810, 214] },
+          { type: 'grunt', drop: [726, 798, 250] },
+          { type: 'grunt', drop: [726, 798, 250] },
           { type: 'flyer', sky: [640, 860, 250] },
         ]] },
       { id: 'C', name: 'The Well', area: { x: 900, y: 300, w: 200, h: 200 }, tier: 3,
@@ -132,8 +133,8 @@ export function buildKeep() {
           { type: 'brute', x: 1000, y: 500, patrol: [930, 1080] },
           { type: 'grunt', x: 1070, y: 440, patrol: [1048, 1094] },
         ], [
-          { type: 'grunt', drop: [930, 1080, 300] },
-          { type: 'grunt', drop: [930, 1080, 300] },
+          { type: 'grunt', drop: [988, 1022, 400] },
+          { type: 'grunt', drop: [988, 1022, 400] },
           { type: 'flyer', sky: [930, 1080, 300] },
         ]] },
       { id: 'D', name: 'The Shaft', area: { x: 900, y: 140, w: 200, h: 196 }, tier: 3,
@@ -175,7 +176,7 @@ export function buildKeep() {
       { id: 'move', zone: { x: 16, y: 400, w: 130, h: 100 }, kbm: 'A D move   W jump   S fall faster', pad: 'stick move   A jump' },
       { id: 'chain', zone: { x: 150, y: 360, w: 242, h: 140 }, kbm: 'left click throw the chain   hold to stay hooked', pad: 'RT throw the chain   hold to stay hooked' },
       { id: 'yank', event: 'hookEnemy', kbm: 'shift yank   or swing them into stone', pad: 'RB yank   or swing them into stone' },
-      { id: 'chasm', zone: { x: 470, y: 400, w: 90, h: 100 }, kbm: 'hook the ring, jump, hold right click to zip across', pad: 'hook the ring, jump, hold LT to zip across' },
+      { id: 'chasm', zone: { x: 470, y: 400, w: 90, h: 100 }, kbm: 'from the step, hook the ring and swing across', pad: 'from the step, hook the ring and swing across' },
       { id: 'slow', zone: { x: 600, y: 236, w: 280, h: 264 }, kbm: 'in the air, hold right click to slow time', pad: 'in the air, hold LT to slow time' },
       { id: 'cage', zone: { x: 660, y: 380, w: 140, h: 120 }, kbm: 'hook a cage and yank to drop it on them', pad: 'hook a cage and yank to drop it on them' },
       { id: 'crack', zone: { x: 1000, y: 400, w: 100, h: 100 }, kbm: 'cracked stone breaks under something heavy', pad: 'cracked stone breaks under something heavy' },

@@ -159,6 +159,7 @@ export class Enemy {
     this.spikeCD = Math.max(0, this.spikeCD - dt);
     this.dodgeCD = Math.max(0, this.dodgeCD - dt);
     this.flash = Math.max(0, this.flash - dt);
+    this.hurtT = Math.max(0, (this.hurtT || 0) - dt);
     this.fade = Math.max(0, (this.fade || 0) - dt);
     this.cd = Math.max(0, this.cd - dt);
     this.interrupted = Math.max(0, this.interrupted - dt);
@@ -333,6 +334,12 @@ export class Enemy {
       const rise = b.y + b.hh - hp.y;
       return { x: edge, climb: hp, rise, edge };
     }
+    // you're below us: walk off the nearer end of our platform (pitGuard lets a safe drop through)
+    if (mine && h.y > b.y + 30 && mine.mat !== 'ground') {
+      const left = mine.x - b.hw - 2, right = mine.x + mine.w + b.hw + 2;
+      const edge = Math.abs(h.x - left) < Math.abs(h.x - right) ? left : right;
+      return { x: edge, climb: null };
+    }
     return { x: h.x, climb: null };
   }
 
@@ -413,6 +420,10 @@ export class Enemy {
             this.climbing = tgt.climb;
             this.climbDir = sign(tgt.climb.x + tgt.climb.w / 2 - b.x);
           }
+        } else if (tgt.x !== h.x) {
+          // heading for a ledge end to drop down to you
+          this.climbing = null;
+          this.walkTo(tgt.x, this.speed, dt);
         } else {
           this.climbing = null;
           // ready and in reach: try to start an attack (the director spaces them out)

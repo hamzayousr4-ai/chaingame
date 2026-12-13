@@ -132,6 +132,9 @@ export class Chain {
     this.sinceLaunch = 0;
     this.outTime = 0;
     this.flight = true;   // first straight throw: hooks what it hits instead of slicing
+    // what you aimed at: an enemy or crate you pointed at past a ring isn't stolen by the ring
+    const t = this.world.aimTarget();
+    this.intended = t ? t.ref : null;
     this.age = 0;
     this.len = 4;
     sfx.whoosh(650);
@@ -669,6 +672,7 @@ export class Chain {
       }
       if (st === 'out') {
         for (const r of w.rings) {
+          if (this.flight && this.intended && this.intended !== r && this.intended.kind !== 'ring' && !this.intended.dead) continue;
           // swept test so a fast head can't skip past the ring between steps
           const t = segCircle(h.x - h.vx * dt, h.y - h.vy * dt, h.x, h.y, r.x, r.y, r.r + 5);
           if (t >= 0) { this.hook(r); return; }

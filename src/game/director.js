@@ -56,6 +56,8 @@ export class KeepDirector {
         const d = w.level.doors[s.door];
         w.doorWarn(s.door, 0.7);
         en = w.spawnEnemy(s.type, d.x, d.y);
+        // step out of the doorway clear of the wall, whatever the body width
+        en.body.x = d.side < 0 ? d.wall + en.body.hw + 1 : d.wall - en.body.hw - 1;
         en.body.y = d.y - en.body.hh - 0.01; en.body.vx = -d.side * 60; en.fade = 0.4;
         en.alerted = true; en.state = en.type === 'flyer' ? 'hover' : 'approach';
       } else if (s.drop) {
@@ -111,6 +113,13 @@ export class KeepDirector {
     for (const g of w.gates) g.anim += ((g.closed ? 1 : 0) - g.anim) * Math.min(1, dt * (g.closed ? 18 : 3));
 
     for (const e of this.enc) {
+      // safety: an enemy that fell out of the world, or was knocked out of its
+      // area and stays out, is gone (it never blocks the way on)
+      if (e.state === 'active') for (const en of e.enemies) {
+        const b = en.body, a = e.area, out = b.x < a.x - 50 || b.x > a.x + a.w + 50 || b.y < a.y - 80 || b.y > a.y + a.h + 50;
+        en.strayT = out ? (en.strayT || 0) + dt : 0;
+        if (b.y > w.level.h + 60 || en.strayT > 6) { en.dead = true; w.chain.onEntityRemoved(en); w.particles.dust(b.x, b.y, 8, 40); }
+      }
       e.enemies = e.enemies.filter((en) => !en.dead);
       if (e.state === 'idle' && !hero.dead && e.requires.every((r) => this.cleared.has(r)) && inside(hb, e.area)) this.engage(e);
       if (e.state !== 'active') continue;

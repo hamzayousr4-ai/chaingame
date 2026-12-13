@@ -268,19 +268,24 @@ export class Renderer {
   enemyPose(e, time) {
     const b = e.body, moving = Math.abs(b.vx) > 12 && b.onGround;
     const walkF = Math.floor(e.anim * (e.state === 'charge' ? 12 : 7)) % 4;
+    const hurt = e.hurtT > 0 && !e.dead;
     if (e.type === 'flyer') {
+      if (hurt) return ['hurt', 0];
       if (e.state === 'telegraph') return ['telegraph', 0];
       if (e.state === 'dive' || e.stun > 0 || e.flung) return ['dive', 0];
       return ['hover', Math.floor(time * 9 + e.id) % 3];
     }
     if (e.type === 'brute') {
       if (e.stun > 0) return ['stagger', 0];
+      if (hurt) return ['hurt', 0];
+      if (e.turnTimer > 0.12) return ['turn', 0];
       if (e.state === 'windup' || e.state === 'charge') return ['charge', e.state === 'charge' ? walkF : 0];
       if (e.state === 'smashWindup') return ['smashWindup', 0];
       if (e.state === 'smash') return ['smash', 0];
       return moving ? ['walk', walkF] : ['idle', 0];
     }
     const st = e.state;
+    if (hurt && st !== 'down') return ['hurt', 0];
     if (st === 'windup') return ['windup', 0];
     if (st === 'lunge') return ['lunge', 0];
     if (st === 'recover') return ['recover', 0];

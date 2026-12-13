@@ -5,7 +5,7 @@ import { Renderer, RS } from './render/render.js';
 import { VW as W, VH as H } from './render/scene.js';
 import { Input } from './core/input.js';
 import { UI } from './ui/ui.js';
-import { initAudio, setSlowmo } from './core/audio.js';
+import { initAudio, setSlowmo, music } from './core/audio.js';
 import { loadTuning, CFG } from './game/config.js';
 
 loadTuning();
@@ -35,6 +35,7 @@ function setMode(m) {
 let lastLevel = 'keep';
 function begin(level) {
   initAudio();
+  music.start();
   lastLevel = level || lastLevel;
   world.startRun(lastLevel);
   deathTimer = 0;
@@ -119,6 +120,9 @@ function frame(now) {
     world.camera.update(real);
     world.impacts.update(real, world.hitstop.active);
     world.lastDevice = input.device;
+    // music: tense while a fight is on
+    const fighting = mode === 'play' && (world.mode === 'keep' ? !!(world.director && world.director.current()) : world.waves.phase === 'fight');
+    music.setIntensity(fighting ? 1 : 0);
     world.lockedTether = Math.max(0, (world.lockedTether || 0) - real);
     if (world.banner) { world.banner.t -= real; if (world.banner.t <= 0) world.banner = null; }
     if (mode === 'play' && world.state === 'dead') {
@@ -145,5 +149,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // handy for testing from the console
-window.__game = { world, input, CFG, renderer, paused: false, begin, setMode, get mode() { return mode; },
+window.__game = { world, input, CFG, renderer, music, paused: false, begin, setMode, get mode() { return mode; },
   step: (n = 1) => { for (let i = 0; i < n; i++) { world.step(DT, input); input.consume(); } } };

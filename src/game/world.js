@@ -221,7 +221,7 @@ export class World {
     if (door === 'sky') { const sk = this.level.sky; x = sk.x0 + Math.random() * (sk.x1 - sk.x0); y = sk.y; }
     else { const d = this.arena.doors[door]; x = d.x; y = d.y; side = d.side; }
     const e = this.spawnEnemy(type, x, y);
-    if (door !== 'sky') { e.body.y = y - e.body.hh - 0.01; e.body.vx = -side * 50; e.body.onGround = true; }
+    if (door !== 'sky') { const d = this.level.doors[door]; if (d.wall !== undefined) e.body.x = side < 0 ? d.wall + e.body.hw + 1 : d.wall - e.body.hw - 1; e.body.y = y - e.body.hh - 0.01; e.body.vx = -side * 50; e.body.onGround = true; }
     e.fade = 0.4;
     if (scale) {
       e.hp = e.maxHp = Math.round(e.maxHp * scale.hp);
@@ -292,22 +292,40 @@ export class World {
     return out;
   }
 
-  // What would the chain hit along the current aim? (for the short aim tick)
+  // What will the chain go for along the current aim? Everything the line
+  // crosses before stone is a candidate. With a mouse, the one nearest the
+  // cursor wins (you get what you point at, even past a ring); on a
+  // controller, an enemy or crate on the line wins over a ring.
   aimTarget() {
     const h = this.hero.hand(), a = this.hero.aim, L = CFG.chainLength;
     const x1 = h.x + a.x * L, y1 = h.y + a.y * L;
     const wall = raycast(h.x, h.y, x1, y1, this.aimSolids);
-    let tMax = wall ? wall.t : 1, best = null;
+    const tMax = wall ? wall.t : 1, cands = [];
     for (const r of this.rings) {
       const t = segCircle(h.x, h.y, x1, y1, r.x, r.y, r.r + 3);
-      if (t >= 0 && t <= tMax) { tMax = t; best = r; }
+      if (t >= 0 && t <= tMax) cands.push({ ref: r, t });
     }
     for (const c of [...this.crates, ...this.enemies]) {
       if (c.dead) continue;
       const t = segBox(h.x, h.y, x1, y1, c.body.box());
-      if (t >= 0 && t <= tMax) { tMax = t; best = c; }
+      if (t >= 0 && t <= tMax) cands.push({ ref: c, t });
     }
-    return best ? { ref: best, x: h.x + (x1 - h.x) * tMax, y: h.y + (y1 - h.y) * tMax } : null;
+    if (!cands.length) return null;
+    cands.sort((p, q) => p.t - q.t);
+    let best = cands[0];
+    const P = this.hero.aimPoint;
+    if (P) {
+      let bd = Infinity;
+      for (const c of cands) {
+        const cx = c.ref.body ? c.ref.body.x : c.ref.x, cy = c.ref.body ? c.ref.body.y : c.ref.y;
+        const d = Math.hypot(cx - P.x, cy - P.y);
+        if (d < bd) { bd = d; best = c; }
+      }
+    } else {
+      const body = cands.find((c) => c.ref.body);
+      if (body && best.ref.kind === 'ring') best = body;
+    }
+    return { ref: best.ref, x: h.x + (x1 - h.x) * best.t, y: h.y + (y1 - h.y) * best.t };
   }
 
   spawnEnemy(type, x, y) {
@@ -376,6 +394,7 @@ export class World {
     this.stepCorpses(dt);
     for (const m of this.markers) m.t -= dt;
     this.markers = this.markers.filter((m) => m.t > 0);
+    for (const e of this.enemies) if (!e.dead && e.body.y > this.level.h + 200) { e.dead = true; this.chain.onEntityRemoved(e); }
     for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].dead) this.enemies.splice(i, 1);
   }
 
@@ -424,6 +443,7 @@ export class World {
     if (e.dead || dmg < 0.5) return;
     e.hp -= dmg;
     e.flash = 0.1;
+    e.hurtT = 0.22;
     this.events.push({ t: this.time, type: e.type, kind, dmg: Math.round(dmg), hp: Math.round(e.hp) });
     if (this.events.length > 50) this.events.shift();
     const ik = kind === 'impact' ? 'env' : kind;

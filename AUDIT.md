@@ -139,3 +139,18 @@ I went through the code and the game itself using scripted test runs and full-re
 - No person has played the keep yet. Encounter difficulty, hint timing and camera feel need human hands.
 - The flyer and brute would benefit from more animation frames, such as a turn and a hurt pose.
 - Music is not started.
+
+
+## v0.7.1 fixes
+- **Chasm:** there is now a raised step at the chasm's edge, and the ring hangs a little higher. A plain swing from the step crosses with no reeling; the lowest point of the arc stays 24 px above the far floor. Hook + jump + reel still works and is faster.
+- **Targeting:**
+  - Mouse: the chain goes for whatever on the aim line is nearest the cursor, so a ring no longer steals a throw you pointed at an enemy behind it.
+  - Controller: an enemy or crate on the line beats a ring.
+- **Music:** generated, like the sound effects. A dark D-minor drone with slow bells while exploring; a heartbeat drum and low ostinato fade in during fights. It goes through the same mute and slow-motion filter.
+- **More poses:** a hurt flinch for all three enemies, and a brute turn in which the shield swings across the body, so you can see the opening while it turns.
+- **Bot playtest:** a scripted player using real inputs (aim, throw, yank, jump when threatened) ran every encounter. It found and fixed these bugs:
+  - **Bridge:** reinforcements landed on the rampart and wandered off, so the area could never be cleared. They now drop through the rampart gap.
+  - **Well:** reinforcements landed on the shaft ledges and stood above you. They now drop to the floor, and grunts on a ledge walk off the end to reach you below.
+  - **Doorways:** brutes stepping out of a doorway could spawn inside the wall and fall out of the world. Spawns now clear the wall at any body width, in both modes.
+  - **Safety valve:** an enemy that falls out of the world, or stays knocked out of its area for 6 s, is removed so progress never blocks.
+- **Difficulty:** the bot cleared every area without taking damage. Aiming perfectly every time, it hooks and yank-flings everything on the first throw. That is a crude player, but it suggests the keep may be easy for anyone who learns the yank. Tune after a human run.

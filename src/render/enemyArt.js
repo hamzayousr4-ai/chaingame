@@ -57,7 +57,7 @@ const G = { cloak: '#4a3a52', cloakD: '#2e2436', cloakL: '#66536f', rim: '#a490a
 
 function grunt(pose, frame, white) {
   const g = new Grid(44, 56);
-  const lean = { windup: -2, lunge: 4, recover: 1, alert: -1, stun: -2 }[pose] || 0;
+  const lean = { windup: -2, lunge: 4, recover: 1, alert: -1, stun: -2, hurt: -4 }[pose] || 0;
   const crouch = pose === 'windup' ? 3 : pose === 'getup' ? 6 : pose === 'jump' ? -1 : 0;
   // legs (walk cycle: 4 frames)
   const ph = [0, 1, 0, -1][frame % 4];
@@ -83,7 +83,8 @@ function grunt(pose, frame, white) {
   for (let x = -6; x <= -2; x++) g.set(hx + x, hy - 6, G.cloakL);
   g.disc(hx + 3, hy + 1, 3, G.hood, 1.2, 1);
   const glow = pose === 'windup' || pose === 'alert';
-  g.set(hx + 3, hy, eye(glow ? '#ffd0c0' : '#ff4a3a')); g.set(hx + 5, hy, eye(glow ? '#ffd0c0' : '#ff4a3a'));
+  if (pose === 'hurt') { g.set(hx + 2, hy, eye('#ff4a3a')); g.set(hx + 3, hy + 1, eye('#ff4a3a')); g.set(hx + 5, hy, eye('#ff4a3a')); g.set(hx + 4, hy + 1, eye('#ff4a3a')); }
+  else { g.set(hx + 3, hy, eye(glow ? '#ffd0c0' : '#ff4a3a')); g.set(hx + 5, hy, eye(glow ? '#ffd0c0' : '#ff4a3a')); }
   // arm and hook-blade
   const sx = hx + 2, sy = top + 6;
   let hxp, hyp, bang;
@@ -91,6 +92,7 @@ function grunt(pose, frame, white) {
   else if (pose === 'lunge') { hxp = sx + 12; hyp = sy + 2; bang = 0.1; }
   else if (pose === 'recover') { hxp = sx + 8; hyp = sy + 10; bang = 1.2; }
   else if (pose === 'stun') { hxp = sx - 4; hyp = sy + 8; bang = 2.3; }
+  else if (pose === 'hurt') { hxp = sx - 7; hyp = sy - 6; bang = -2.6; }
   else { hxp = sx + 5; hyp = sy + 11 + (frame % 2); bang = 1.45; }
   g.line(sx, sy, hxp, hyp, G.bone, 2); g.rect(hxp - 1, hyp - 1, 3, 3, G.boneD);
   const bx = hxp + Math.cos(bang) * 11, by = hyp + Math.sin(bang) * 11;
@@ -108,7 +110,8 @@ const B = { iron: '#7d7584', ironD: '#4a4350', ironL: '#aaa2b2', mail: '#3a3442'
 function brute(pose, frame, white) {
   const g = new Grid(80, 84);
   const charge = pose === 'charge', stag = pose === 'stagger', raise = pose === 'smashWindup', smash = pose === 'smash';
-  const lean = charge ? 5 : stag ? -3 : 0;
+  const turn = pose === 'turn', hurt = pose === 'hurt';
+  const lean = charge ? 5 : stag ? -3 : hurt ? -2 : 0;
   const ph = [0, 1, 0, -1][frame % 4], step = pose === 'walk' || charge ? ph * 3 : 0;
   // legs: armoured greaves
   for (const [lx, s] of [[-8, -step], [6, step]]) { g.rect(lx + s - 3, -18, 8, 16, B.leg); g.rect(lx + s - 4, -10, 10, 3, B.iron); g.rect(lx + s - 5, -3, 11, 3, B.ironD); }
@@ -124,19 +127,21 @@ function brute(pose, frame, white) {
   g.disc(-13 + lean, top + 3, 7, B.iron, 1.2, 0.8); g.disc(12 + lean, top + 3, 7, B.iron, 1.2, 0.8);
   g.rect(-19 + lean, top + 1, 12, 1, B.ironL); g.rect(6 + lean, top + 1, 12, 1, B.ironL);
   // horned helm with a burning visor slit
-  const hx = 2 + lean * 1.3, hy = top - 6;
+  const hx = (turn ? -1 : 2) + lean * 1.3, hy = top - 6;
   g.disc(hx, hy, 7, B.iron, 1, 1.05); g.rect(hx - 6, hy - 2, 12, 2, B.ironD);
   g.set(hx - 7, hy - 7, B.ironL);
   g.line(hx - 6, hy - 4, hx - 12, hy - 13, B.horn, 2); g.line(hx + 6, hy - 4, hx + 11, hy - 13, B.horn, 2);
   g.set(hx - 13, hy - 14, B.hornD); g.set(hx + 12, hy - 14, B.hornD);
-  g.rect(hx, hy + 1, 6, 1, eye(raise || charge ? '#ffd0c0' : '#ff4a3a'));
+  if (turn) g.rect(hx - 3, hy + 1, 6, 1, eye('#ff4a3a'));
+  else g.rect(hx, hy + 1, 6, 1, eye(raise || charge || hurt ? '#ffd0c0' : '#ff4a3a'));
   // the maul in the back hand
   if (raise) { g.line(hx - 8, top + 6, hx - 4, top - 22, B.maul, 3); g.rect(hx - 11, top - 30, 14, 9, B.iron); g.rect(hx - 11, top - 30, 14, 2, B.ironL); }
   else if (smash) { g.line(10, top + 10, 30, -10, B.maul, 3); g.rect(26, -16, 9, 14, B.iron); g.rect(26, -16, 2, 14, B.ironL); }
   else { g.line(-16 + lean, top + 8, -24 + lean, -4, B.maul, 3); g.rect(-30 + lean, -8, 12, 8, B.iron); g.rect(-30 + lean, -8, 12, 2, B.ironL); }
   // the great shield on the front: tall plate, rivets, red sigil. Lowered when staggered.
   if (!smash) {
-    const sx = 17 + lean + (charge ? 4 : 0), sy = top + (stag ? 20 : 2), sh = 40;
+    // turning, the shield swings across the body: for a moment the front is open
+    const sx = (turn ? 2 : 17) + lean + (charge ? 4 : 0), sy = top + (stag ? 20 : turn ? 6 : 2), sh = 40;
     g.rect(sx, sy, 9, sh, B.iron); g.rect(sx, sy, 1, sh, B.ironL); g.rect(sx + 8, sy, 1, sh, B.ironD);
     g.rect(sx, sy, 9, 2, B.ironL); g.rect(sx, sy + sh - 2, 9, 2, B.ironD);
     for (const ry of [4, sh - 6]) { g.set(sx + 2, sy + ry, B.ironL); g.set(sx + 6, sy + ry, B.ironL); }
@@ -151,7 +156,7 @@ const F = { body: '#5e4b66', bodyD: '#3a2c42', wing: '#2a2030', wingL: '#6e5a78'
 
 function flyer(pose, frame, white) {
   const g = new Grid(44, 30);
-  const up = pose === 'telegraph' ? 2 : pose === 'dive' ? 3 : frame % 3;   // 0 mid, 1 down, 2 up, 3 folded
+  const up = pose === 'telegraph' ? 2 : pose === 'dive' ? 3 : pose === 'hurt' ? 1 : frame % 3;   // 0 mid, 1 down, 2 up, 3 folded
   const oy = -12;
   // wings: three tattered fingers each side
   for (const side of [-1, 1]) {
@@ -167,7 +172,8 @@ function flyer(pose, frame, white) {
   g.rect(-2, oy + 5, 1, 3, F.bodyD); g.rect(1, oy + 5, 1, 4, F.bodyD);
   g.disc(2, oy - 1, 2, '#07050a');
   const glow = pose === 'telegraph';
-  g.set(2, oy - 1, eye(glow ? '#ffd0c0' : '#ff4a3a')); g.set(4, oy - 1, eye(glow ? '#ffd0c0' : '#ff4a3a'));
+  if (pose === 'hurt') { g.rect(1, oy - 1, 2, 1, eye('#ff4a3a')); g.rect(4, oy - 1, 2, 1, eye('#ff4a3a')); }
+  else { g.set(2, oy - 1, eye(glow ? '#ffd0c0' : '#ff4a3a')); g.set(4, oy - 1, eye(glow ? '#ffd0c0' : '#ff4a3a')); }
   return g.finish(F.rim, white);
 }
 

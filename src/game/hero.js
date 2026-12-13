@@ -55,6 +55,7 @@ export class Hero {
 
   computeAim(input) {
     const h = this.hand();
+    this.aimPoint = null;
     let ax, ay;
     if (input.device === 'pad') {
       if (input.aimStick.active) { ax = input.aimStick.x; ay = input.aimStick.y; }
@@ -77,6 +78,7 @@ export class Hero {
       // the mouse is in view coordinates: add the camera to get world coordinates
       const cam = this.world.camera;
       ax = input.mouse.x + cam.x - h.x; ay = input.mouse.y + cam.y - h.y;
+      this.aimPoint = { x: input.mouse.x + cam.x, y: input.mouse.y + cam.y };
     }
     const n = norm(ax, ay);
     if (n.l > 0) this.aim = { x: n.x, y: n.y };
