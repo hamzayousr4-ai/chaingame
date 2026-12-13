@@ -55,7 +55,11 @@ export class Enemy {
     this.attackActive = false;
     this.anim = 0;
     this.wasOwned = false;
-    this.slot = 44 + (this.id % 3) * 18;   // circling distance while waiting for a turn
+    // personality: each grunt has its own pace, rhythm and comfort distance
+    this.speed = rand(56, 78);
+    this.personal = rand(16, 46);
+    this.rethink = rand(0.4, 1.4);
+    this.hesitate = 0;
     this.turnTimer = 0;
     this.lastDodgeRoll = -1;
     this.downSide = 1;
@@ -124,6 +128,7 @@ export class Enemy {
       b.vy += CFG.gravity * dt;
       if (this.type === 'grunt') this.updateGrunt(dt);
       else this.updateBrute(dt);
+      this.pitGuard();
     }
     if (b.vy > 1000) b.vy = 1000;
   }
@@ -154,6 +159,21 @@ export class Enemy {
     const b = this.body;
     const ahead = b.x + this.dir * (b.hw + 8);
     return b.y + b.hh >= GROUND_Y - 2 && ahead > PIT.x && ahead < PIT.x + PIT.w && !(b.x > PIT.x && b.x < PIT.x + PIT.w);
+  }
+
+  // Standing at the spike pit's edge and drifting toward it without a jump
+  // underway (shuffling, being jostled): stop at the lip. A charging brute
+  // ignores this on purpose: baiting it into the pit is a tactic.
+  pitGuard() {
+    const b = this.body;
+    if (!b.onGround || this.state === 'charge' || b.vy < 0) return;
+    const nextL = b.x - b.hw + b.vx / 60, nextR = b.x + b.hw + b.vx / 60;
+    const overL = b.vx < 0 && nextL < PIT.x + PIT.w && b.x - b.hw >= PIT.x + PIT.w - 1;
+    const overR = b.vx > 0 && nextR > PIT.x && b.x + b.hw <= PIT.x + 1;
+    if ((overL || overR) && b.y + b.hh >= GROUND_Y - 2) {
+      // keep the momentum only if this is a real pit jump about to happen
+      if (!(this.dir && this.pitAhead() && Math.abs(b.vx) > 100)) b.vx = 0;
+    }
   }
 
   // Walk toward x, jumping the pit and climbing toward the hero's platform.
@@ -231,20 +251,26 @@ export class Enemy {
         if (this.timer <= 0 && b.onGround) this.state = 'approach';
         break;
       case 'idle': case 'approach': case 'circle': {
+        this.state = 'approach';
         if (this.maybeDodge()) break;
         this.facing = sign(dx) || this.facing;
+        // every so often, change mind: new comfort distance, maybe a short hesitation
+        this.rethink -= dt;
+        if (this.rethink <= 0) {
+          this.rethink = rand(0.9, 2.2);
+          this.personal = rand(14, 48);
+          if (Math.random() < 0.3) this.hesitate = rand(0.2, 0.5);
+        }
+        this.hesitate = Math.max(0, this.hesitate - dt);
         const tgt = this.chaseTarget();
         const sameLevel = Math.abs(dy) < 26;
-        const wantsAttack = sameLevel && adx < 100 && this.cd <= 0 && !this.hero.dead;
-        const hasToken = wantsAttack && w.requestToken(this);
         if (this.climbing && !b.onGround) {
           // mid-climb: go straight up, then step across once the feet clear the lip
           if (b.y + b.hh < this.climbing.y - 1) b.vx = approach(b.vx, this.climbDir * 90, 1400 * dt);
           else b.vx = approach(b.vx, 0, 900 * dt);
         } else if (tgt.climb) {
           this.climbing = null;
-          this.state = 'approach';
-          this.walkTo(tgt.x, 62, dt);
+          this.walkTo(tgt.x, this.speed, dt);
           const clear = b.x - b.hw >= tgt.climb.x + tgt.climb.w || b.x + b.hw <= tgt.climb.x;
           if (b.onGround && clear && Math.abs(b.x - tgt.edge) < 4) {
             b.vy = -Math.sqrt(2 * CFG.gravity * (tgt.rise + 14));
@@ -252,21 +278,23 @@ export class Enemy {
             this.climbing = tgt.climb;
             this.climbDir = sign(tgt.climb.x + tgt.climb.w / 2 - b.x);
           }
-        } else if (hasToken) {
-          this.climbing = null;
-          this.state = 'approach';
-          this.walkTo(h.x, 70, dt);
-          if (adx < 24 && Math.abs(dy) < 22) { this.state = 'windup'; this.timer = 0.42; }
         } else {
-          // wait your turn: hold a slot at a distance, shuffling a little
-          this.state = 'circle';
-          const side = sign(b.x - h.x) || (this.id % 2 ? 1 : -1);
-          let tx = clamp(h.x + side * (this.slot + Math.sin(this.t * 1.7 + this.id) * 8), 12, 440);
-          // never pick a waiting spot over the spike pit
-          if (tx > PIT.x - 10 && tx < PIT.x + PIT.w + 10) tx = b.x < PIT.x + PIT.w / 2 ? PIT.x - 10 : PIT.x + PIT.w + 10;
-          if (Math.abs(tx - b.x) < 6) tx = b.x;
-          this.walkTo(tx, 50, dt);
-          this.facing = sign(dx) || this.facing;
+          this.climbing = null;
+          // ready and in reach: try to start an attack (the director spaces them out)
+          if (sameLevel && adx < 26 && Math.abs(dy) < 22 && this.cd <= 0 && !this.hero.dead && w.requestToken(this)) {
+            this.state = 'windup'; this.timer = rand(0.34, 0.46);
+          } else if (this.hesitate > 0) {
+            if (b.onGround) b.vx = approach(b.vx, 0, 500 * dt);
+          } else {
+            // press in to your own comfort distance (closer when ready to swing)
+            const want = this.cd <= 0 ? 10 : this.personal;
+            if (adx > want + 5) this.walkTo(h.x, this.speed, dt);
+            else if (adx < want - 5) {
+              const back = b.x - sign(dx) * 20;
+              if (!(back > PIT.x - 6 && back < PIT.x + PIT.w + 6)) this.walkTo(back, this.speed * 0.55, dt);
+              else if (b.onGround) b.vx = approach(b.vx, 0, 500 * dt);
+            } else if (b.onGround) b.vx = approach(b.vx, Math.sin(this.t * 3 + this.id) * 18, 300 * dt);
+          }
         }
         this.separate(dt);
         break;
@@ -285,7 +313,10 @@ export class Enemy {
       case 'recover':
         if (b.onGround) b.vx = approach(b.vx, 0, 800 * dt);
         this.timer -= dt;
-        if (this.timer <= 0) { this.state = 'approach'; this.cd = rand(0.8, 1.6); w.releaseToken(this); }
+        if (this.timer <= 0) {
+          this.state = 'approach'; this.cd = rand(0.7, 1.5); w.releaseToken(this);
+          this.personal = rand(26, 50); this.rethink = rand(0.6, 1.2); // back off a little after swinging
+        }
         break;
       default: this.state = 'approach';
     }

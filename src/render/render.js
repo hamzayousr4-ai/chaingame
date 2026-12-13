@@ -248,7 +248,6 @@ export class Renderer {
         const shift = y < 6 ? lean * e.facing : 0;
         let col = flash ? '#ffffff' : c;
         if (!flash && c === '#ff5a48' && e.state === 'windup' && Math.floor(time * 20) % 2) col = '#ffd0a0';
-        if (!flash && e.state === 'circle' && c === '#ff5a48') col = '#b8473f';
         gg.fillStyle = col; gg.fillRect(3 + xx + shift, 2 + y + (y < 10 ? crouch : 0), 1, 1);
       }
       const g = this.g;

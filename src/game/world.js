@@ -59,6 +59,7 @@ export class World {
     this.events = [];
     this.attackers = new Set();  // enemies allowed to attack right now
     this.divers = new Set();     // flyers allowed to dive right now
+    this.lastAttackStart = -9;
     this.debug = this.debug || false;
     this.banner = null;
   }
@@ -66,12 +67,17 @@ export class World {
   solidsFor() { return this.staticSolids; }
 
   // ---- attack director: only a few enemies may commit to an attack at once ----
-  maxAttackers() { return [1, 1, 1, 2, 2, 3][this.waves.current] || 2; }
+  // Not a queue: everyone presses in and attacks when ready. The director only
+  // spaces attack starts apart and caps how many are mid-attack at once.
+  maxAttackers() { return [2, 2, 2, 2, 3, 4][this.waves.current] || 3; }
+  attackSpacing() { return [0.5, 0.8, 0.6, 0.45, 0.38, 0.32][this.waves.current] || 0.4; }
   requestToken(e) {
     if (this.attackers.has(e)) return true;
     for (const a of this.attackers) if (a.dead) this.attackers.delete(a);
     if (this.attackers.size >= this.maxAttackers()) return false;
+    if (this.time - (this.lastAttackStart ?? -9) < this.attackSpacing()) return false;
     this.attackers.add(e);
+    this.lastAttackStart = this.time;
     return true;
   }
   requestDive(e) {
@@ -244,7 +250,9 @@ export class World {
         const oy = Math.min(a.y + a.hh, b.y + b.hh) - Math.max(a.y - a.hh, b.y - b.hh);
         if (ox <= 0 || oy <= 0) continue;
         let nx = 0, ny = 0, pen;
-        if (ox < oy) { nx = b.x > a.x ? 1 : -1; pen = ox; } else { ny = b.y > a.y ? 1 : -1; pen = oy; }
+        // enemies never stand on each other: unless something's flying, they only shove sideways
+        const walkers = A.kind !== 'crate' && B.kind !== 'crate' && !A.flung && !B.flung;
+        if (ox < oy || walkers) { nx = b.x > a.x ? 1 : b.x < a.x ? -1 : (A.id % 2 ? 1 : -1); pen = ox; } else { ny = b.y > a.y ? 1 : -1; pen = oy; }
         const W = a.invMass + b.invMass;
         if (W <= 0) continue;
         // positional separation, respecting walls

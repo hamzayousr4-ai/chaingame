@@ -94,7 +94,8 @@ Changes made while building, after physics testing showed problems with the v0.1
 - **Chain:** 150 px, head mass 1.05 (playtest: slightly heavier felt better).
 
 ### v0.3: enemy behaviour + movement polish
-- **Attack director:** only a few enemies may wind up an attack at once (waves 1–3: 1, 4: 2, 5: 3; flyers: 1 diver). The rest circle at staggered distances and never wait over the spike pit.
+- **Attack director (revised after playtest: "waiting felt unnatural"):** nobody queues. Every enemy presses in with its own speed, comfort distance and rhythm: it advances, hesitates, backs off after swinging and shuffles. It attacks whenever it's ready and in reach. The director only spaces attack *starts* apart (wave 1: 0.8 s → wave 5: 0.32 s) and caps how many are mid-attack (2–4 by wave). Flyers: 1 diver at a time. Standing still now gets you hit about every second.
+- **Enemies never stand on each other** (no grunt towers), and grunts stop at the spike pit's lip unless they're jumping it (a charging brute still runs in: baiting it is a tactic).
 - **Grunts:** spread out, climb onto ledges (straight up from the edge, then step across), and jump the pit cleanly. From wave 2 they sometimes hop back from a thrown chain (12–33% by wave). After being flung they're knocked **down** and get back up (about 0.8 s, harmless). When hooked they dig in and pull away; they lose, because they're light.
 - **Brutes:** armoured front. Scythe hits from the front clang off and bounce the head. From behind or above: ×0.7. While **staggered** (wall, spikes, tether snap): ×1.25, the plate drops and the HP bar turns orange. They take 0.65 s to turn around, so getting behind them is a real opening. A close-range smash in front (2 damage) replaces walking into you.
 - **Flyers:** sidestep fast scythe swings. A flyer hooked mid-dive keeps its dive momentum and slams into the ground (usually lethal).
