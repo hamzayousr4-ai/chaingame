@@ -106,6 +106,12 @@ export class Chain {
     if (e && e.kind === 'body' && e.ref && e.ref.hooked > 0) e.ref.hooked--;
   }
 
+  // The chain has to come most of the way home before it can be thrown again.
+  canRelaunch() {
+    if (this.state === 'stowed') return true;
+    return this.state === 'retract' && this.len <= Math.max(CFG.stowLength + 6, CFG.chainLength * CFG.relaunchAt);
+  }
+
   // ---------- actions ----------
   launch(aim) {
     const hero = this.world.hero, h = hero.hand();
@@ -313,10 +319,10 @@ export class Chain {
     // launch is buffered: a press while the chain is still coming home fires as soon as it can
     if (input.pressed.launch) {
       if (st === 'tethered' || st === 'tetherOut') this.endTether();
-      else this.launchBuffer = 0.3;
+      else this.launchBuffer = 0.15;
     }
     this.launchBuffer = Math.max(0, (this.launchBuffer || 0) - dt);
-    if (this.launchBuffer > 0 && held.launch && (this.state === 'stowed' || (this.state === 'retract' && this.len < 70))) {
+    if (this.launchBuffer > 0 && held.launch && this.canRelaunch()) {
       this.launchBuffer = 0;
       this.launch(aim);
     }

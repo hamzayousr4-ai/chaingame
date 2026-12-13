@@ -364,7 +364,7 @@ export class Renderer {
   drawAim(world, input) {
     const hero = world.hero, chain = world.chain;
     if (hero.dead) return;
-    const canLaunch = chain.state === 'stowed' || chain.state === 'retract';
+    const canLaunch = chain.canRelaunch();
     const tetherAim = chain.state === 'hooked';
     if (!canLaunch && !tetherAim) return;
     const h = hero.hand(), a = hero.aim;

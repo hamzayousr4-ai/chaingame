@@ -3,7 +3,7 @@
 
 export const DEFAULTS = {
   // --- exposed in the tuning panel ---
-  chainLength: 170,     // px, max reach of the chain
+  chainLength: 150,     // px, max reach of the chain
   chainWeight: 1.05,    // mass of the scythe head (hero is 3)
   swingForce: 900,      // px/s^2 tangential push while swinging / whirling the head
   yankStrength: 520,    // px/s closing speed added by a yank
@@ -17,6 +17,7 @@ export const DEFAULTS = {
   launchSpeed: 720,
   retractSpeed: 950,
   stowLength: 26,
+  relaunchAt: 0.25,     // chain must come back to this fraction of max length before it can be thrown again
   heroMass: 3,
   heroRun: 140,
   heroAccelGround: 1500,
