@@ -191,6 +191,16 @@ The Chainbreaker is a grunt in rust-red rags. When you hook it, it grabs the cha
 There is one in the Well's second wave and one in the Hall's first group, plus a one-time hint. Both outcomes are tested by script.
 
 ### TUESDAY PLAN (agreed with the user, Dec 14): make exploring feel good + a massive expansion
+**STEP 0 on Tuesday: intensive research on what makes Dead Cells such a good pixel game, and what we can take from it.** Research properly (developer talks and postmortems by Motion Twin, interviews with the art lead Thomas Vasseur, GDC talks, design analyses) before building. Cover:
+- **Art pipeline:** 3D models rendered to pixel art, normal-mapped lighting, palette, readability, animation timing.
+- **Level design:** procedurally assembled hand-made rooms, biome identity, terrain shape, verticality, secrets.
+- **Game feel:** movement, hit feedback, enemy telegraphs, camera.
+- **Combat design:** weapons, enemy archetypes, difficulty curve.
+- **Progression:** runs, unlocks, cells, scrolls, why "one more run" works.
+- **Exploration and atmosphere:** sound, lighting, props, foreground layers.
+
+Write the findings as a doc for the user, then turn them into concrete changes for The Keeper (what fits our chain-and-collision identity, what doesn't) before starting the work below.
+
 The user wants exploring the map to feel good, not just walking between fights. Why it's flat now:
 - it's a single corridor of locked fight rooms
 - there's one secret in the whole keep
