@@ -147,6 +147,16 @@ export const sfx = {
     const t = ctx.currentTime;
     noise(t, 0.06, 'lowpass', 600, 0.8, Math.min(0.2, v / 3000));
   },
+  scrape(speed) {
+    if (!throttle('scrape', 0.09)) return;
+    const t = ctx.currentTime;
+    noise(t, 0.09, 'bandpass', 700 + Math.min(1, speed / 500) * 900, 0.9, 0.04 + Math.min(0.06, speed / 8000));
+  },
+  wallJump() {
+    const t = ctx.currentTime;
+    noise(t, 0.07, 'bandpass', 1200, 1.2, 0.14);
+    tone(t, 'triangle', 300, 520, 0.08, 0.08);
+  },
   waveStart() {
     const t = ctx.currentTime;
     tone(t, 'sawtooth', 110, 110, 0.5, 0.12, 0.05);

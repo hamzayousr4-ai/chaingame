@@ -12,21 +12,22 @@ export function buildArena() {
     { x: PIT.x + PIT.w, y: GROUND_Y, w: 480 - PIT.x - PIT.w + 40, h: 60, mat: 'ground' },
     { x: PIT.x, y: PIT.floor, w: PIT.w, h: 40, mat: 'pitfloor' },
     // ledges: left-high, right-low
-    { x: 36, y: 140, w: 92, h: 10, mat: 'ledge' },
+    { x: 40, y: 140, w: 88, h: 10, mat: 'ledge' },
     { x: 330, y: 182, w: 88, h: 10, mat: 'ledge' },
     // central broken pillar: its base has crumbled away, leaving a gap to walk under
     { x: 262, y: 124, w: 20, h: 74, mat: 'pillar' },
     // right wall
     { x: 448, y: -200, w: 80, h: GROUND_Y + 200, mat: 'wall' },
-    // invisible bounds: left edge and a high ceiling
-    { x: -60, y: -400, w: 60, h: 700, mat: 'bound' },
+    // left wall (wall-jumpable, like the right one)
+    { x: -80, y: -200, w: 92, h: GROUND_Y + 200, mat: 'wall' },
+    // invisible bound: a high ceiling
     { x: -60, y: -260, w: 600, h: 60, mat: 'bound' },
   ];
   const rings = [{ x: 272, y: 92, r: 5 }]; // on an iron post above the pillar
   const spikes = { x: PIT.x + 1, y: PIT.floor - 9, w: PIT.w - 2, h: 9 };
   const crateSpots = [{ x: 222, y: GROUND_Y - 8 }, { x: 392, y: 182 - 8 }];
   const spawns = {
-    left: { x: 22, y: -16 },
+    left: { x: 26, y: -16 },
     right: { x: 420, y: -16 },
     leftLedge: { x: 80, y: -16 },
     rightLedge: { x: 374, y: -16 },

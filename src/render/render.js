@@ -130,7 +130,7 @@ export class Renderer {
         for (let x = x0; x < x1; x += 1) if (rnd() > 0.82) g.fillRect(x, s.y + 2, 1, 1);
       }
       if (s.mat === 'ledge') { g.fillStyle = stone.dark; g.fillRect(x0, s.y + s.h - 1, x1 - x0, 1); }
-      if (s.mat === 'wall') { g.fillStyle = stone.light; g.fillRect(s.x, y0, 1, y1 - y0); }
+      if (s.mat === 'wall') { g.fillStyle = stone.light; g.fillRect(s.x + s.w / 2 < W / 2 ? s.x + s.w - 1 : s.x, y0, 1, y1 - y0); }
       if (s.mat === 'pillar') {
         g.fillStyle = stone.light; g.fillRect(s.x, s.y, 1, s.h); g.fillRect(s.x, s.y + 2, s.w, 1);
         g.fillStyle = stone.dark; g.fillRect(s.x + s.w - 1, s.y, 1, s.h);
@@ -317,25 +317,34 @@ export class Renderer {
     const ox = 5, oy = 4;
     const P = (x, y, c, w = 1, h = 1) => { g.fillStyle = white ? (white === true ? '#ffffff' : white) : c; g.fillRect(f > 0 ? ox + x : ox + 14 - x - w, oy + y, w, h); };
     const ground = b.onGround, ph = hero.runPhase;
-    const running = ground && Math.abs(b.vx) > 20;
+    const sliding = hero.sliding, wall = hero.wallSliding, kick = hero.wallKick > 0;
+    const running = ground && Math.abs(b.vx) > 20 && !sliding;
     const swinging = !ground && hero.world.chain.state === 'hooked' && hero.world.chain.heroAttached;
+    const crouch = sliding ? 3 : wall ? 1 : 0;     // upper body drops for slides
     for (const [hx, off] of [[5, 0], [8, Math.PI]]) {
       let fx = hx, fy = 23;
       if (hero.dead) fx = hx + (off ? 2 : -1);
+      else if (sliding) { fx = hx + (off ? 4 : 2.5); fy = 23; }                 // legs out in front
+      else if (wall) { fx = hx - (off ? 1 : 2.5); fy = off ? 20 : 22; }          // feet braced back on the wall
+      else if (kick) { fx = hx - (off ? 0 : 2); fy = 19; }                       // tucked kick-off
       else if (running) { fx = hx + Math.sin(ph + off) * 3.2; fy = 23 - Math.max(0, -Math.cos(ph + off)) * 2.5; }
       else if (hero.fastFall) { fx = hx + (off ? 0.5 : -0.5); fy = 22; }
       else if (swinging) { const trailX = -Math.sign(b.vx * f) * 1.5; fx = hx + trailX + (off ? 1 : -1); fy = 23; }
       else if (!ground) { fx = hx + (off ? 1.5 : -1); fy = b.vy < 0 ? 20 + (off ? 0 : 1) : 22; }
       else fx = hx + (off ? 1 : -1);
       const col = off ? PAL.pantsS : PAL.pants;
-      for (let y = 15; y <= Math.round(fy) - 3; y++) {
-        const t = (y - 15) / Math.max(1, fy - 18);
+      const hipY = 15 + crouch;
+      for (let y = hipY; y <= Math.round(fy) - 3; y++) {
+        const t = (y - hipY) / Math.max(1, fy - 3 - hipY);
         P(Math.round(hx + (fx - hx) * t) - 1, y, col, 3, 1);
       }
+      if (Math.round(fy) - 3 < hipY) P(Math.round(fx) - 1, hipY, col, 3, 1);
       const bx = Math.round(fx), by = Math.round(fy);
       P(bx - 1, by - 2, PAL.bootL, 4, 1); P(bx - 1, by - 1, PAL.boot, 4, 2);
     }
-    for (const [x, y, c] of HERO_PX) P(x, y, c);
+    for (const [x, y, c] of HERO_PX) P(x, y + crouch, c);
+    // hand braced on the wall behind while sliding down it
+    if (wall) { P(0, 9 + crouch, PAL.glove, 2, 1); P(-1, 8 + crouch, PAL.glove, 1, 2); }
     // arm reaching up the rope while swinging / out toward a throw
     if (swinging || hero.throwPose > 0) for (let i = 0; i < 3; i++) P(11 + (i > 0 ? 1 : 0), 11 - i, PAL.glove);
     return this.hc;

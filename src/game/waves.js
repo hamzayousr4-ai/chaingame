@@ -20,7 +20,7 @@ const WAVES = [
 ];
 
 const POINTS = {
-  left: { x: 22, y: -16 }, right: { x: 432, y: -16 },
+  left: { x: 26, y: -16 }, right: { x: 432, y: -16 },
   leftLedge: { x: 80, y: -16 }, rightLedge: { x: 374, y: -16 },
 };
 

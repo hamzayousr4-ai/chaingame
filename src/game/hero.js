@@ -32,6 +32,16 @@ export class Hero {
     this.yankPose = 0;
     this.fastFall = false;
     this.trail = [];
+    // walls and momentum
+    this.wallDir = 0;          // -1 wall on the left, 1 on the right, 0 none
+    this.lastWallDir = 0;
+    this.wallSliding = false;
+    this.wallCoyote = 0;
+    this.wallLock = 0;
+    this.sliding = false;
+    this.slideJumpWindow = 0;
+    this.wallChain = 0;
+    this.lastKickBox = null;
     this.wasGround = false;
     // little scarf tail, purely visual
     this.scarf = Array.from({ length: 4 }, () => ({ x: x, y: y, ox: x, oy: y }));
@@ -81,8 +91,18 @@ export class Hero {
     if (this.dead) { b.vx = approach(b.vx, 0, 600 * dt); b.vy += CFG.gravity * dt; return; }
 
     this.computeAim(input);
+    this._input = input;
     const mx = input.moveX;
-    const swinging = chain.state === 'hooked' && chain.heroAttached && !b.onGround && chain.pathLen >= chain.len * 0.97;
+    const hooked = chain.state === 'hooked' && chain.heroAttached;
+    const swinging = hooked && !b.onGround && chain.pathLen >= chain.len * 0.97;
+    this.wallLock = Math.max(0, this.wallLock - dt);
+    this.slideJumpWindow = Math.max(0, this.slideJumpWindow - dt);
+
+    // --- wall slide: airborne, against a wall, holding into it, falling ---
+    this.wallSliding = !b.onGround && !hooked && this.wallDir !== 0 && mx === this.wallDir && b.vy > 0;
+    if (!b.onGround && this.wallDir !== 0 && !hooked) { this.wallCoyote = 0.12; this.lastWallDir = this.wallDir; this.wallBoxCoyote = this.wallBox; }
+    if (b.onGround || hooked) { this.wallChain = 0; this.lastKickBox = null; }
+    else this.wallCoyote = Math.max(0, this.wallCoyote - dt);
 
     if (swinging) {
       // Pump the swing: input pushes along the tangent of the rope.
@@ -92,33 +112,71 @@ export class Hero {
       const at = mx * CFG.swingForce * tx;
       b.vx += tx * at * dt; b.vy += ty * at * dt;
     } else {
-      const target = mx * CFG.heroRun;
+      // after a wall jump, briefly ignore input back toward the wall so you actually leave it
+      const mxEff = this.wallLock > 0 && mx === this.lastWallDir ? 0 : mx;
+      const target = mxEff * CFG.heroRun;
       // A taut chain to something heavier drags you: feet slide instead of gripping.
-      const dragged = chain.state === 'hooked' && chain.heroAttached && chain.pathLen >= chain.len * 0.98 &&
-        chain.a.kind === 'body' && chain.a.body.mass > b.mass;
+      const dragged = hooked && chain.pathLen >= chain.len * 0.98 && chain.a.kind === 'body' && chain.a.body.mass > b.mass;
       const grip = dragged ? 0.15 : 1;
-      const accel = (b.onGround ? (mx ? CFG.heroAccelGround : CFG.heroFriction) : CFG.heroAccelAir) * grip;
-      // don't kill momentum in the air above run speed (launches, flings)
-      if (b.onGround || Math.abs(b.vx) <= CFG.heroRun || Math.sign(target) !== Math.sign(b.vx)) {
-        b.vx = approach(b.vx, target, accel * dt);
+      const fast = Math.abs(b.vx) > CFG.heroRun * 1.15;
+      if (b.onGround && fast && Math.sign(mxEff) !== -Math.sign(b.vx)) {
+        // momentum slide: landing or swinging in fast carries you along the floor
+        this.sliding = true;
+        b.vx = approach(b.vx, target, 380 * grip * dt);
+        if (Math.random() < dt * 40) w.particles.dust(b.x - Math.sign(b.vx) * 3, b.y + b.hh, 1, 25);
+        sfx.scrape(Math.abs(b.vx));
+      } else {
+        this.sliding = false;
+        const accel = (b.onGround ? (mxEff ? CFG.heroAccelGround : CFG.heroFriction) : CFG.heroAccelAir) * grip;
+        // don't kill momentum in the air above run speed (launches, flings, wall jumps)
+        if (b.onGround || Math.abs(b.vx) <= CFG.heroRun || Math.sign(target) !== Math.sign(b.vx)) {
+          b.vx = approach(b.vx, target, accel * dt);
+        }
       }
     }
-    b.vy += CFG.gravity * dt;
+    if (b.onGround) this.sliding = this.sliding && b.onGround; else this.sliding = false;
+    if (this.sliding) this.slideJumpWindow = 0.1;
+
+    // --- gravity with a nicer arc (only when not on the chain, so swings stay true) ---
+    let gMul = 1;
+    if (!hooked) {
+      if (b.vy > 0) gMul = 1.22;                                       // fall a bit faster than you rise
+      if (this.jumping && input.held.jump && Math.abs(b.vy) < 70) gMul = 0.55;  // float at the apex
+    }
+    b.vy += CFG.gravity * gMul * dt;
+    if (this.wallSliding) {
+      b.vy = Math.min(b.vy, 95);
+      if (Math.random() < dt * 25) w.particles.dust(b.x + this.wallDir * b.hw, b.y - 4, 1, 10);
+      sfx.scrape(160);
+    }
     // fast-fall dive: hold down in the air (not while hooked) to drop onto enemies
-    this.fastFall = !b.onGround && input.moveY > 0 && !(chain.state === 'hooked' && chain.heroAttached);
+    this.fastFall = !b.onGround && input.moveY > 0 && !hooked;
     if (this.fastFall) b.vy = approach(b.vy, 640, 2600 * dt);
     if (b.vy > 900) b.vy = 900;
     const sp = Math.hypot(b.vx, b.vy);
     if (sp > 950) { b.vx *= 950 / sp; b.vy *= 950 / sp; }
 
-    // jump: buffered, coyote time, variable height, or jump off a swing
+    // --- jump: ground (buffered, coyote), wall jump, or jump off a swing ---
     this.coyote = b.onGround ? 0.1 : Math.max(0, this.coyote - dt);
     if (input.pressed.jump) this.jumpBuf = 0.12; else this.jumpBuf = Math.max(0, this.jumpBuf - dt);
     if (this.jumpBuf > 0) {
       if (this.coyote > 0) {
         b.vy = -CFG.heroJump; this.coyote = 0; this.jumpBuf = 0; this.jumping = true; this.squash = -0.14;
+        // slide-jump: jumping out of a momentum slide keeps the speed and adds a little
+        if (this.slideJumpWindow > 0) { b.vx *= 1.08; b.vy -= 30; w.particles.sparks(b.x, b.y + b.hh, 0, -1, 4, 90); }
         b.onGround = false; sfx.jump(); w.particles.dust(b.x, b.y + b.hh, 4);
-      } else if (chain.state === 'hooked' && chain.heroAttached) {
+      } else if (this.wallCoyote > 0 && !hooked) {
+        const away = -this.lastWallDir;
+        // chaining jumps off the SAME wall loses height each time; switching walls or landing resets it
+        const sameWall = this.lastKickBox && this.lastKickBox === this.wallBoxCoyote;
+        this.wallChain = sameWall ? this.wallChain + 1 : 0;
+        this.lastKickBox = this.wallBoxCoyote;
+        b.vx = away * CFG.wallJumpX; b.vy = -CFG.wallJumpY * Math.pow(0.72, this.wallChain);
+        this.wallLock = 0.16; this.wallCoyote = 0; this.jumpBuf = 0; this.jumping = true;
+        this.facing = away; this.squash = -0.16; this.wallKick = 0.12;
+        w.particles.dust(b.x - away * b.hw, b.y + 2, 6, 50);
+        sfx.wallJump();
+      } else if (hooked) {
         chain.release();
         b.vy = Math.min(b.vy, 0) - 180; this.jumpBuf = 0; this.jumping = false;
         sfx.jump();
@@ -126,11 +184,14 @@ export class Hero {
     }
     if (this.jumping && !input.held.jump && b.vy < -100) { b.vy *= 0.55; this.jumping = false; }
     if (b.vy >= 0) this.jumping = false;
+    this.wallKick = Math.max(0, (this.wallKick || 0) - dt);
 
     if (Math.abs(b.vx) > 60) this.swingDir = Math.sign(b.vx);
     const aimingChain = chain.state === 'out' || chain.state === 'hooked' || input.held.launch || input.pressed.launch || input.pressed.tether;
     const prevFacing = this.facing;
     if (aimingChain) this.facing = this.aim.x >= 0 ? 1 : -1;
+    else if (this.wallSliding) this.facing = -this.wallDir;
+    else if (this.wallLock > 0) { /* keep facing away from the wall we kicked off */ }
     else if (mx) this.facing = Math.sign(mx);
     if (this.facing !== prevFacing) this.computeAim(input); // hand moved: re-aim from the new hand
 
@@ -143,6 +204,8 @@ export class Hero {
       target = clamp(-(p.x - b.x) / Math.max(12, b.y - p.y), -0.7, 0.7);
     } else if (!b.onGround) target = clamp(-b.vx / 900, -0.35, 0.35);
     else target = clamp(-b.vx / 1300, -0.14, 0.14);
+    if (this.sliding) target = clamp(b.vx / 900, -0.3, 0.3);   // lean back into a slide
+    if (this.wallSliding) target = 0;
     if (this.throwPose > 0) target = -this.aim.x * 0.35;
     if (this.yankPose > 0) target = this.aim.x * 0.4;
     this.lean += (target - this.lean) * Math.min(1, dt * 14);
@@ -169,6 +232,49 @@ export class Hero {
     if (this.trail.length > 3) this.trail.shift();
     b.onGround = ground || (this.wasGround && this.groundProbe());
     this.wasGround = b.onGround;
+    this.probeWalls();
+    this.tryMantle();
+  }
+
+  // Is there a wall face touching our left or right side? (invisible bounds don't count)
+  probeWalls() {
+    const b = this.body;
+    this.wallDir = 0;
+    this.wallBox = null;
+    if (b.onGround) return;
+    for (const s of this.world.staticSolids) {
+      if (s.mat === 'bound') continue;
+      const overlapY = Math.min(b.y + b.hh, s.y + s.h) - Math.max(b.y - b.hh, s.y);
+      if (overlapY < 10) continue;
+      if (Math.abs(b.x + b.hw - s.x) < 1.2) { this.wallDir = 1; this.wallBox = s; return; }
+      if (Math.abs(b.x - b.hw - (s.x + s.w)) < 1.2) { this.wallDir = -1; this.wallBox = s; return; }
+    }
+  }
+
+  // Forgiving ledge grab: pushing into a ledge whose lip is just above your
+  // feet pops you up onto it instead of bonking against the side.
+  tryMantle() {
+    const b = this.body, w = this.world, inp = this._input;
+    if (b.onGround || !inp || !inp.moveX || this.world.chain.state === 'hooked') return;
+    const dir = Math.sign(inp.moveX);
+    for (const s of w.staticSolids) {
+      if (s.mat === 'bound' || s.mat === 'wall') continue;
+      const face = dir > 0 ? s.x : s.x + s.w;
+      if (Math.abs((b.x + dir * b.hw) - face) > 2) continue;
+      const feet = b.y + b.hh;
+      const lipAbove = feet - s.y;           // how far the feet are below the lip
+      if (lipAbove > 0 && lipAbove < 13 && b.vy > -200) {
+        // room to stand on top?
+        const nx = b.x + dir * (b.hw + 2), ny = s.y - b.hh - 0.01;
+        const box = { x: nx - b.hw, y: ny - b.hh, w: b.hw * 2, h: b.hh * 2 };
+        if (w.staticSolids.some((o) => o !== s && box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y)) continue;
+        b.x = nx; b.y = ny; b.vy = 0; b.vx = dir * Math.max(Math.abs(b.vx), 60);
+        b.onGround = true; this.wasGround = true; this.squash = 0.12;
+        w.particles.dust(b.x, b.y + b.hh, 3, 25);
+        sfx.land(300);
+        return;
+      }
+    }
   }
 
   groundProbe() {

@@ -38,7 +38,7 @@ export class UI {
             <p><i>LT</i> reel &middot; <i>RB</i> yank &middot; <i>LB</i> tether</p>
             <p><i>A</i> jump</p></div>
         </div>
-        <p class="tip">Hook the ring to swing; reel in mid-air to zip up and vault. Yank at the top of a swing to launch. Fling grunts into walls, spikes or each other. Brutes' fronts are armoured: hit them from behind or above, or stagger them first.</p>
+        <p class="tip">Hold into a wall in the air to slide down it, jump to kick off. Land fast to slide; jump out of a slide to keep the speed. Hook the ring to swing; reel in mid-air to zip up and vault. Yank at the top of a swing to launch. Fling grunts into walls, spikes or each other. Brutes' fronts are armoured: hit them from behind or above, or stagger them first.</p>
         <p class="tip dim">T tuning &middot; G debug view &middot; R restart</p>
       </div>
       <div class="start">

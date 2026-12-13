@@ -14,6 +14,7 @@ or use the GitHub Pages build linked in the repo description.
 | | Keyboard + mouse | Controller |
 |---|---|---|
 | Move / jump / fast-fall | A D / W or Space / S | Left stick / A / stick down |
+| Wall slide / wall jump | Hold into a wall in the air / jump | same |
 | Aim | Mouse | Right stick (light aim assist) |
 | Launch, hold, let go to release | Left mouse | RT |
 | Reel / recall (in the air on the ring: zip + vault) | Right mouse | LT |

@@ -26,6 +26,8 @@ export const DEFAULTS = {
   heroAccelAir: 800,
   heroFriction: 1700,
   heroJump: 360,
+  wallJumpX: 235,       // px/s sideways kick off a wall
+  wallJumpY: 345,       // px/s upward
   heroHP: 5,
   sliceDamage: 0.12,      // damage per px/s above slice threshold
   impactThreshold: 220,   // px/s wall/ground impact before flung bodies take damage

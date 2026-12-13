@@ -103,6 +103,14 @@ Changes made while building, after physics testing showed problems with the v0.1
 - **Hero movement:** lean into runs, along the rope while swinging, toward throws and away on yanks. Squash on landing, stretch on jumps, afterimages above ~430 px/s.
 - **New moves:** fast-fall (S / stick down in the air) for deliberate dive attacks. Zip: reel in the air while hooked to the ring to fly up fast, then vault over it. Reeling mid-swing speeds the swing up (a third of true angular-momentum gain). You can't reel past a corner the chain is wrapped on.
 
+### v0.4: movement
+- **Wall slide:** airborne, touching a wall (the side walls, the pillar or a ledge face) and holding into it caps the fall at 95 px/s. You face away from the wall with a hand braced on it.
+- **Wall jump:** jump while sliding, or up to 0.12 s after leaving the wall. Kicks off at 235 px/s sideways and 345 px/s up. For 0.16 s, input back toward the wall is ignored so you actually leave it. Chained jumps off the *same* wall lose 28% height each (about 160 px max climb). Alternating walls or landing resets it.
+- **Momentum slide:** landing or swinging in faster than run speed slides you along the floor (decel 380 px/s²) instead of stopping dead. Jumping out of a slide keeps the speed (+8%).
+- **Auto-mantle:** pushing into a ledge whose lip is up to 13 px above your feet pops you onto it.
+- **Jump arc:** fall gravity ×1.22, apex float ×0.55 while jump is held. Neither applies while on the chain, so swings stay physically true.
+- **Arena:** a visible left wall replaces the invisible bound, so both sides can be wall-jumped. The left ledge moved 4 px right, and the left spawn is at x 26.
+
 **Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `render/` (placeholder art), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).

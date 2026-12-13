@@ -413,7 +413,7 @@ export class Enemy {
     }
     if (this.state === 'hover') {
       const side = b.x < h.x ? -1 : 1;
-      const tx = clamp(h.x + side * (55 + (this.id % 3) * 14), 20, 430);
+      const tx = clamp(h.x + side * (55 + (this.id % 3) * 14), 26, 430);
       const ty = Math.max(-10, h.y - 78 - (this.id % 2) * 16 + Math.sin(this.t * 2.3) * 8);
       const d = norm(tx - b.x, ty - b.y);
       const sp = Math.min(115, d.l * 2.5);
