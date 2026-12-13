@@ -174,6 +174,7 @@ export function buildKeep() {
     // one-time hint lines, shown at the bottom of the screen in their zone
     hints: [
       { id: 'move', zone: { x: 16, y: 400, w: 130, h: 100 }, kbm: 'A D move   W jump   S fall faster', pad: 'stick move   A jump' },
+      { id: 'plant', zone: { x: 16, y: 300, w: 120, h: 200 }, after: 'A', kbm: 'throw at stone to drive in a spike: swing or tether from it', pad: 'throw at stone to drive in a spike: swing or tether from it' },
       { id: 'chain', zone: { x: 150, y: 360, w: 242, h: 140 }, kbm: 'left click throw the chain   hold to stay hooked', pad: 'RT throw the chain   hold to stay hooked' },
       { id: 'yank', event: 'hookEnemy', kbm: 'the blade only stuns: swing or yank them into stone', pad: 'the blade only stuns: swing or yank them into stone' },
       { id: 'chasm', zone: { x: 470, y: 400, w: 90, h: 100 }, kbm: 'from the step, hook the ring and swing across', pad: 'from the step, hook the ring and swing across' },

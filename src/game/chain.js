@@ -169,6 +169,20 @@ export class Chain {
     this.retract();
   }
 
+  // Drive a spike into stone at (x, y), facing out along (nx, ny). One at a time:
+  // a new spike pulls the old one out.
+  plant(x, y, nx, ny) {
+    const w = this.world;
+    w.rings = w.rings.filter((q) => !q.plant);
+    const p = { x: x + nx * 1, y: y + ny * 1, r: 3, kind: 'ring', plant: true, nx, ny, t: 0 };
+    w.rings.push(p);
+    this.hook(p);
+    sfx.stone(420); sfx.clink(1);
+    w.particles.chunks(x, y, nx, ny, ['#7c6479', '#5f4b63', '#a8909f'], 5, 120);
+    w.camera.kick(-nx, -ny, 1);
+    if (w.director) w.director.event('plant');
+  }
+
   hook(target) {
     const pts = this.points();
     if (target.kind === 'ring') {
@@ -462,6 +476,13 @@ export class Chain {
       const vBefore = body.speed();
       const r = moveBody(body, body.vx * dt, body.vy * dt, w.staticSolids, 0.3);
       body.onGround = r.hitY > 0;
+      // PLANTED ANCHORS: a throw that bites into stone drives an iron spike there,
+      // which holds like a ring: swing from it, tether things to it
+      if (end === this.a && this.state === 'out' && this.flight && (r.hitX || r.hitY)) {
+        const box = r.hitX ? r.boxX : r.boxY;
+        const vin0 = Math.max(Math.abs(r.vx), Math.abs(r.vy));
+        if (box && box.mat !== 'bound' && box.mat !== 'gate' && vin0 > 200) { this.plant(body.x, body.y, r.hitX ? -r.hitX : 0, r.hitY ? -r.hitY : 0); continue; }
+      }
       if (r.hitX || r.hitY) {
         const vin = Math.max(Math.abs(r.vx), Math.abs(r.vy));
         if (vin > 120) {

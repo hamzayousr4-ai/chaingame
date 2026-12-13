@@ -180,8 +180,11 @@ Driven by the audit in [AUDIT.md](AUDIT.md): the game felt like a test room. Mai
 - **The tether is available from the start.** The Iron Grip relic now makes your yank 35% stronger.
 - Bot check: every area still clears, and the bot now takes some damage (before it took none).
 
+### v0.8.1: planted spikes (done)
+A throw that bites into stone (above 200 px/s, any stone except gates) drives an iron spike there. It holds exactly like a ring: you can swing from it, reel up it, and tether enemies to it. Only one spike exists at a time: a new one pulls the old one out, and dying clears it. Tested by script: swinging across the chasm from a spike in the rampart underside, climbing the shaft by spiking the wall and reeling, and tethering a grunt to a spike in the floor.
+
 ### NEXT SESSION (handoff, agreed with the user)
-1. **Plant your own anchors:**
+1. ~~**Plant your own anchors**~~ (done in v0.8.1; the notes below are kept for reference):
    - A throw that hits stone (rather than an enemy or ring) sticks there.
    - It becomes an anchor exactly like a ring (`chain.hook` with a static end at the hit point): swing from it, and tether enemies to it.
    - Recall: let go plus right click pulls it free.

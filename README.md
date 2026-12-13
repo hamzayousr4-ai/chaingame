@@ -21,6 +21,7 @@ or use the GitHub Pages build linked in the repo description.
 | Slow-mo aim (airborne, chain home: hold, then throw) | Right mouse | LT |
 | Yank | Shift | RB |
 | Tether (after the Iron Grip relic) | E (or middle mouse) | LB |
+| Drive a spike (throw at stone): swing or tether from it | Left mouse at a wall/floor | RT |
 | Drop a hanging cage | Hook it and yank, or throw through its chain | same |
 | Pause / tuning / debug / restart (endless) | Esc / T / G / R | Start / View / – / – |
 

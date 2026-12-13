@@ -136,6 +136,7 @@ export class World {
     this.hero.maxHp = old.maxHp;
     this.hero.hp = old.maxHp;
     this.hero.inv = 1;
+    this.rings = this.rings.filter((q) => !q.plant);
     this.chain.reset();
     this.state = 'play';
     this.camera.snap(this);

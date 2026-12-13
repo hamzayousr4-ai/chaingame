@@ -212,6 +212,13 @@ export class Renderer {
 
   drawRing(world) {
     for (const r of world.rings) {
+      if (r.plant) {
+        // a driven iron spike with a ring-eye, standing out of the stone
+        const ex = Math.round(r.x + r.nx * 3), ey = Math.round(r.y + r.ny * 3);
+        for (let k = -2; k <= 3; k++) this.px(Math.round(r.x - r.nx * k), Math.round(r.y - r.ny * k), k < 0 ? PAL.ironD : PAL.iron);
+        this.px(ex - 1, ey - 1, PAL.ironL, 3, 1); this.px(ex - 1, ey + 1, PAL.iron, 3, 1); this.px(ex - 1, ey, PAL.iron); this.px(ex + 1, ey, PAL.ironL);
+        continue;
+      }
       for (let a = 0; a < 28; a++) {
         const t = (a / 28) * Math.PI * 2;
         const x = r.x + Math.cos(t) * r.r, y = r.y + Math.sin(t) * r.r;
