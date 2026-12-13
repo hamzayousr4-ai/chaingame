@@ -3,8 +3,8 @@
 
 export const DEFAULTS = {
   // --- exposed in the tuning panel ---
-  chainLength: 150,     // px, max reach of the chain
-  chainWeight: 0.8,     // mass of the scythe head (hero is 3)
+  chainLength: 170,     // px, max reach of the chain
+  chainWeight: 1.05,    // mass of the scythe head (hero is 3)
   swingForce: 900,      // px/s^2 tangential push while swinging / whirling the head
   yankStrength: 520,    // px/s closing speed added by a yank
   gravity: 900,         // px/s^2
@@ -37,7 +37,7 @@ export const DEFAULTS = {
   yankCooldown: 0.35,
 };
 
-const KEY = 'chaingame.tuning.v1';
+const KEY = 'chaingame.tuning.v2';
 
 export const CFG = { ...DEFAULTS };
 
@@ -49,7 +49,9 @@ export function loadTuning() {
 }
 
 export function saveTuning() {
-  try { localStorage.setItem(KEY, JSON.stringify(CFG)); } catch (e) { /* ignore */ }
+  const changed = {};
+  for (const k of Object.keys(DEFAULTS)) if (CFG[k] !== DEFAULTS[k]) changed[k] = CFG[k];
+  try { localStorage.setItem(KEY, JSON.stringify(changed)); } catch (e) { /* ignore */ }
 }
 
 export function resetTuning() {
