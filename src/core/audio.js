@@ -186,6 +186,89 @@ export const sfx = {
     const t = ctx.currentTime;
     [523, 659, 784, 1046].forEach((f, i) => tone(t + i * 0.09, 'triangle', f, f, 0.35, 0.12));
   },
+  // ---- v0.7 additions ----
+  // stone impact: low body plus gritty debris rattle; wood: hollow knock; flesh: dull, short
+  stone(impact) {
+    if (!throttle('stone', 0.05)) return;
+    const t = ctx.currentTime, k = Math.min(1, impact / 800);
+    tone(t, 'sine', 90 + 30 * k, 34, 0.22 + 0.12 * k, 0.3 + 0.35 * k);
+    noise(t, 0.16 + 0.1 * k, 'lowpass', 1400, 0.7, 0.22 + 0.25 * k);
+    for (let i = 0; i < 3 + Math.round(4 * k); i++) noise(t + 0.03 + Math.random() * 0.18, 0.02, 'bandpass', 2400 + Math.random() * 2400, 3, 0.05 + 0.05 * k);
+  },
+  wood(impact) {
+    if (!throttle('wood', 0.05)) return;
+    const t = ctx.currentTime, k = Math.min(1, impact / 700);
+    tone(t, 'triangle', 220, 140, 0.1, 0.2 + 0.2 * k);
+    noise(t, 0.07, 'bandpass', 900, 2, 0.18 + 0.2 * k);
+  },
+  flesh(impact) {
+    if (!throttle('flesh', 0.04)) return;
+    const t = ctx.currentTime, k = Math.min(1, impact / 700);
+    tone(t, 'sine', 140, 55, 0.12, 0.25 + 0.3 * k);
+    noise(t, 0.06, 'lowpass', 700, 1, 0.2 + 0.2 * k);
+  },
+  release() {
+    if (!throttle('release', 0.08)) return;
+    const t = ctx.currentTime;
+    noise(t, 0.05, 'highpass', 4200, 0.8, 0.08);
+    tone(t, 'sine', 1800, 2600, 0.05, 0.04);
+  },
+  hookBody() {
+    const t = ctx.currentTime;
+    tone(t, 'triangle', 600, 300, 0.1, 0.2);
+    noise(t, 0.06, 'lowpass', 1200, 1, 0.2);
+    tone(t, 'sine', 2200, 2100, 0.1, 0.06);
+  },
+  alert() {
+    if (!throttle('alert', 0.15)) return;
+    const t = ctx.currentTime;
+    tone(t, 'square', 880, 1320, 0.06, 0.05);
+    tone(t + 0.06, 'square', 1320, 1320, 0.05, 0.04);
+  },
+  tell(big) {
+    if (!throttle('tell', 0.1)) return;
+    const t = ctx.currentTime;
+    noise(t, big ? 0.3 : 0.18, 'bandpass', big ? 500 : 1500, 4, 0.08, 0.06, big ? 900 : 2600);
+  },
+  interrupt() {
+    const t = ctx.currentTime;
+    tone(t, 'square', 500, 180, 0.12, 0.1);
+    noise(t, 0.08, 'bandpass', 2200, 2, 0.15);
+    tone(t + 0.04, 'triangle', 1500, 900, 0.1, 0.06);
+  },
+  hardLand(v) {
+    if (!throttle('hardLand', 0.15)) return;
+    const t = ctx.currentTime, k = Math.min(1, (v - 400) / 500);
+    tone(t, 'sine', 120, 45, 0.14, 0.12 + 0.18 * k);
+    noise(t, 0.08, 'lowpass', 800, 0.8, 0.1 + 0.12 * k);
+  },
+  gate(closing) {
+    const t = ctx.currentTime;
+    for (let i = 0; i < 6; i++) noise(t + i * 0.045, 0.03, 'bandpass', 1800 + Math.random() * 800, 4, 0.06);
+    if (closing) { tone(t + 0.28, 'sine', 80, 40, 0.3, 0.4); noise(t + 0.28, 0.2, 'lowpass', 600, 0.8, 0.3); tone(t + 0.28, 'square', 900, 860, 0.05, 0.05); }
+    else tone(t, 'sawtooth', 60, 90, 0.6, 0.06, 0.1);
+  },
+  shrine() {
+    const t = ctx.currentTime;
+    [392, 523, 659].forEach((f, i) => tone(t + i * 0.12, 'sine', f, f, 0.9, 0.08, 0.02));
+    noise(t, 0.6, 'bandpass', 3000, 2, 0.04, 0.2);
+  },
+  relic() {
+    const t = ctx.currentTime;
+    [659, 784, 988, 1318].forEach((f, i) => tone(t + i * 0.07, 'triangle', f, f, 0.6, 0.1));
+    tone(t, 'sine', 110, 55, 0.6, 0.2);
+  },
+  snap() {
+    const t = ctx.currentTime;
+    tone(t, 'square', 1400, 300, 0.05, 0.08);
+    noise(t, 0.05, 'highpass', 3000, 1, 0.2);
+  },
+  crumble() {
+    const t = ctx.currentTime;
+    tone(t, 'sine', 60, 28, 0.6, 0.5);
+    noise(t, 0.7, 'lowpass', 900, 0.7, 0.4, 0.005, 200);
+    for (let i = 0; i < 14; i++) noise(t + 0.05 + Math.random() * 0.6, 0.025, 'bandpass', 1500 + Math.random() * 3000, 3, 0.08);
+  },
   tether() {
     const t = ctx.currentTime;
     tone(t, 'triangle', 500, 1400, 0.12, 0.1);

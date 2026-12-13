@@ -143,6 +143,33 @@ Changes made while building, after physics testing showed problems with the v0.1
 - **Tuning panel** gained: screen kick, hit-stop ceiling, debris amount, chain recoil, impact frames on/off, air-aim time scale (1 = off), air-aim budget.
 - Flyers got a dark outline and a pale rim so they read against the painted sky and the moon.
 
-**Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `impact.js` (impact director), `render/` (`scene.js` moonlit keep + backdrop, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.
+### v0.7: the keep, a following camera, 1.5x scale, a real chain
+Driven by the audit in [AUDIT.md](AUDIT.md): the game felt like a test room. Main changes:
+- **The keep (main mode):** a connected level, 1240x580 world px (about 4 screens wide by 3 tall), climbed as one route. **A** Outer Yard → **B** Broken Bridge → **C** The Well → **D** The Shaft → **E** The Rampart → **F** The Keeper's Hall. Each area is a set encounter (`src/game/levels/keep.js`), run by `src/game/director.js`:
+  - Enemies start on patrol and notice you by sight (range, facing and line of sight, inside their own area). They show a "!" with a sound and alert nearby allies. They lose interest if you leave their area.
+  - Entering an area can seal the gate behind you. Ambush waves drop in from above, come out of doorways or fly in from the sky. Clearing an area opens its gates and lights its shrine or reveals its relic.
+  - **Shrines** are checkpoints and a full heal. Death returns you to the last lit shrine; cleared areas stay cleared and the area you died in resets.
+  - **Relics:** Iron Grip (the tether is locked until then), Long Links (+25 chain), and a Heart Vessel hidden behind **cracked stone**. Cracked stone breaks only under something heavy slammed into it: a flung brute, a thrown crate or a dropped cage. The Keeper can't break it himself.
+  - **Hanging cages:** hook one and yank, or throw the scythe through its chain, and it drops. Its fall speed decides the damage.
+  - One-line hints appear the first time they're useful, worded for keyboard or controller.
+  - Finishing the hall holds the keep and unlocks Endless.
+- **Camera:** the view is 320x180 world units. It looks ahead in the direction of travel, frames the floor you stand on, follows freely when you leave a comfort band, looks down on fast falls, stays inside the level, and frames the active area during a fight.
+- **Scale:** the view went from 480x270 to 320x180, so the Keeper is 1.5x larger on screen. Rendering is 2x internally (640x360), integer-scaled to the screen with nearest-neighbour.
+  - Enemies were resized against the Keeper: grunt 12x20, brute 24x32, flyer 14x10.
+  - All three are now painted in code at the Keeper's detail (`src/render/enemyArt.js`), with outlines and moon rim light. The ghoul's blade rises in its windup. The brute's great shield **is** its armoured front, and it drops when staggered.
+- **A real chain:** elongated racetrack links alternate face-on and edge-on and interlock (edge-on drawn under face-on) along the rope (`src/render/chainArt.js`). Links near the head flash on a strike.
+- **Impact frames rebuilt:** about 67 ms in two beats, played inside the hit-stop instead of added to it, and confined to a dithered disc around the hit. Silhouettes are true size, bursts sit on the world pixel grid, and a red smear trails back along the hit. The old version was about 0.2 s of total freeze with off-grid scaling.
+- **Enemies:**
+  - Hitting or hooking an enemy mid-windup interrupts it: a stagger, "interrupted", a sound and an opening.
+  - Death plays out: the body is thrown, topples, flickers and breaks apart.
+  - Ledge sense works for any level: enemies jump short gaps, stop at spike drops and drop down after you when it's safe.
+- **Feel:**
+  - Landing feedback is scaled by fall height (dust, spray, a thump and a camera dip on hard landings), with push-off dust and skid sounds.
+  - A hook flashes its target, and body hooks sound heavier than ring hooks.
+  - Release sound; targeted rings brighten; enemy target brackets are always shown.
+- **Audio:** added stone, wood and flesh impacts, release, heavier body hook, alert, attack tell, interrupt, hard landing, gates, shrine, relic, chain snap and crumbling stone.
+- **Painted backdrop:** the user's wide backdrop (`art/reference/backdrop-wide.png`) scrolls at about a quarter of camera speed, with the painting's own foreground floor cropped away.
+
+**Code map:** `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `impact.js` (impact director), `levels/` (level data), `director.js` (the keep's encounter loop), `render/` (`scene.js` level art built from data + backdrop, `enemyArt.js`, `chainArt.js`, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).

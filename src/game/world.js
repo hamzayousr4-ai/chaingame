@@ -1,9 +1,20 @@
 // The world owns every entity and runs one fixed physics step.
 // Combat rules live here: damage = impact speed, spikes, dives, enemy attacks.
 import { CFG } from './config.js';
-import { buildArena } from './arena.js';
+import { buildArena } from './levels/arena.js';
+import { buildKeep } from './levels/keep.js';
+import { KeepDirector } from './director.js';
 import { Body } from '../physics/body.js';
 import { moveBody, overlapBox, raycast, segBox, segCircle, pointInBoxes } from '../physics/collide.js';
+
+const LEVELS = { arena: buildArena, keep: buildKeep };
+// segment-segment intersection (for the scythe cutting a cage's chain)
+function segX(ax, ay, bx, by, cx, cy, dx, dy) {
+  const r1 = bx - ax, r2 = by - ay, s1 = dx - cx, s2 = dy - cy, den = r1 * s2 - r2 * s1;
+  if (Math.abs(den) < 1e-9) return false;
+  const t = ((cx - ax) * s2 - (cy - ay) * s1) / den, u = ((cx - ax) * r2 - (cy - ay) * r1) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
 import { Hero } from './hero.js';
 import { Chain } from './chain.js';
 import { Enemy } from './enemies.js';
@@ -13,18 +24,25 @@ import { Camera, HitStop, Particles } from '../core/fx.js';
 import { approach, clamp, sign } from '../core/math.js';
 import { sfx } from '../core/audio.js';
 
+// Crates (wood, mass 3) and hanging cages (iron, mass 5). A cage hangs from an
+// anchor on a chain and is immovable while it hangs; cut the chain (throw the
+// scythe through it, or hook the cage and yank) and it drops like a crate.
 class Crate {
-  constructor(x, y) {
+  constructor(x, y, hang) {
     this.kind = 'crate';
-    this.body = new Body(x, y, 16, 16, 3);
-    this.selfBox = { x: 0, y: 0, w: 16, h: 16, mat: 'crate' };
+    this.cage = !!hang;
+    const w = hang ? 16 : 16, h = hang ? 18 : 16;
+    this.body = new Body(x, y, w, h, hang ? 5 : 3);
+    this.hang = hang ? { ax: hang.x, ay: hang.top, len: hang.len, th: 0, w: 0 } : null;
+    if (hang) { this.body.x = hang.x; this.body.y = hang.top + hang.len + h / 2; this.body.setMass(Infinity); }
+    this.selfBox = { x: 0, y: 0, w, h, mat: 'crate' };
     this.body.selfBox = this.selfBox;
     this.hooked = 0;
     this.flung = false;
     this.dead = false;
     this.syncBox();
   }
-  syncBox() { this.selfBox.x = this.body.x - 8; this.selfBox.y = this.body.y - 8; }
+  syncBox() { this.selfBox.x = this.body.x - this.body.hw; this.selfBox.y = this.body.y - this.body.hh; }
 }
 
 const NO_INPUT = { held: {}, pressed: {}, moveX: 0, moveY: 0, device: 'kbm', aimStick: { active: false }, mouse: { x: 0, y: 0 } };
@@ -38,23 +56,31 @@ export class World {
     this.reset();
   }
 
-  reset() {
-    const a = buildArena();
-    this.arena = a;
-    this.staticSolids = a.solids;
-    this.wrapSolids = a.solids.filter((s) => s.mat !== 'bound');
-    // solids grown by the chain end's half-size, so the aim tick only shows when a throw really clears
-    this.aimSolids = a.solids.map((s) => ({ x: s.x - 2, y: s.y - 2, w: s.w + 4, h: s.h + 4 }));
-    this.rings = a.rings.map((r) => ({ ...r, kind: 'ring' }));
-    this.spikes = a.spikes;
-    this.crates = a.crateSpots.map((p) => new Crate(p.x, p.y));
+  reset(levelId = this.levelId || 'arena') {
+    this.levelId = levelId;
+    this.levelSerial = (this.levelSerial || 0) + 1;
+    const L = LEVELS[levelId]();
+    this.level = L;
+    this.arena = L;   // older code reads doors/decor from here
+    this.mode = L.mode;
+    this.baseSolids = L.solids;
+    this.gates = L.gates.map((g) => ({ ...g, initiallyClosed: !!g.closed, anim: g.closed ? 1 : 0, mat: 'gate' }));
+    this.breakables = L.breakables.map((b) => ({ ...b, broken: false, mat: 'cracked', shake: 0 }));
+    this.rebuildSolids();
+    this.rings = L.rings.map((r) => ({ ...r, kind: 'ring' }));
+    this.spikes = L.spikes;
+    this.crates = L.crates.map((p) => new Crate(p.x, p.y));
+    for (const c of L.cages) this.crates.push(new Crate(c.x, c.top + c.len, c));
+    this.shrines = L.shrines.map((sh) => ({ ...sh }));
+    this.relics = L.relics.map((r) => ({ ...r, taken: false }));
     this.enemies = [];
-    this.hero = new Hero(this, 320, 228);
+    this.hero = new Hero(this, L.spawn.x, L.spawn.y);
     this.chain = new Chain(this);
     this.chain.reset();
     this.particles.list = [];
     this.waves = new Waves(this);
-    this.state = 'title';   // title | play | dead
+    this.director = null;
+    this.state = 'title';   // title | play | dead | won
     this.time = 0;
     this.kills = 0;
     this.markers = [];
@@ -65,15 +91,125 @@ export class World {
     this.debug = this.debug || false;
     this.banner = null;
     this.doorFx = {};      // door -> warning timer
+    this.corpses = [];
     if (this.impacts) this.impacts.reset();
     this.timeScale = 1;
     this.slowmo = { k: 0, budget: CFG.slowmoMax, linger: 0, active: false };
+    this.abilities = { tether: L.mode !== 'keep' };
+    this.setChainBonus(0);
+    this.camera.snap(this);
   }
 
-  startRun() {
-    this.reset();
+  startRun(levelId) {
+    this.reset(levelId || this.levelId);
     this.state = 'play';
-    this.waves.start();
+    if (this.mode === 'keep') this.director = new KeepDirector(this);
+    else this.waves.start();
+    this.camera.snap(this);
+  }
+
+  // static solids = level stone + closed gates + unbroken cracked walls
+  rebuildSolids() {
+    const live = [...this.baseSolids, ...this.gates.filter((g) => g.closed), ...this.breakables.filter((b) => !b.broken)];
+    this.staticSolids = live;
+    this.wrapSolids = live.filter((s) => s.mat !== 'bound');
+    // grown by the chain end's half-size, so the aim tick only shows when a throw really clears
+    this.aimSolids = live.map((s) => ({ x: s.x - 2, y: s.y - 2, w: s.w + 4, h: s.h + 4 }));
+    if (this.chain && this.chain.pivots.length) this.chain.pivots = this.chain.pivots.filter((p) => !p.box || this.wrapSolids.includes(p.box));
+  }
+
+  // Long Links: the chain grows; CFG keeps the tuned base value
+  setChainBonus(n) {
+    const prev = this.chainBonus || 0;
+    CFG.chainLength += n - prev;
+    this.chainBonus = n;
+  }
+
+  tier() { return this.mode === 'keep' ? (this.director ? this.director.tier() : 1) : this.waves.current; }
+  flash(text, sub = '', t = 1.6) { this.banner = { text, sub: sub || '', t, max: t }; }
+  relicVisible(r) { return this.mode === 'keep' && (!this.director || this.director.relicAvailable(r)); }
+
+  respawnHero(x, y) {
+    const old = this.hero;
+    this.hero = new Hero(this, x, y);
+    this.hero.maxHp = old.maxHp;
+    this.hero.hp = old.maxHp;
+    this.hero.inv = 1;
+    this.chain.reset();
+    this.state = 'play';
+    this.camera.snap(this);
+  }
+
+  // A falling cage lands on whatever is under it: damage by its speed.
+  cageCrush(c) {
+    const b = c.body;
+    for (const e of this.enemies) {
+      if (e.dead || e.hitCD > 0) continue;
+      const eb = e.body;
+      if (Math.abs(eb.x - b.x) > eb.hw + b.hw - 2) continue;
+      const gap = (eb.y - eb.hh) - (b.y + b.hh);
+      if (gap > 4 || gap < -12) continue;
+      e.hitCD = 0.4; e.stun = Math.max(e.stun, 1.2); e.flung = true;
+      eb.vy = 160; eb.vx += (eb.x >= b.x ? 1 : -1) * 90;
+      this.damage(e, 20 + b.vy * 0.12, eb.x, eb.y - eb.hh, 0, 1, 'body', { speed: b.vy, moverMass: b.mass });
+      b.vy = -b.vy * 0.25;
+    }
+  }
+
+  flashSmall(text, x, y) { this.markers.push({ kind: 'text', text, x, y, t: 0.8 }); }
+
+  // Dying bodies: fall under gravity, topple over, then burst into chunks.
+  stepCorpses(dt) {
+    for (const c of this.corpses) {
+      const b = c.e.body;
+      c.t += dt;
+      b.vy += CFG.gravity * dt * (c.e.type === 'flyer' ? 0.7 : 1);
+      const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, 0.2);
+      if (r.hitY > 0) b.vx = approach(b.vx, 0, 600 * dt);
+      if (c.t > 0.62 && !c.done) {
+        c.done = true;
+        const big = c.e.type === 'brute';
+        this.particles.chunks(b.x, b.y, 0, -1, c.e.colors, Math.round((big ? 22 : 12) * CFG.fxDebris), big ? 200 : 150);
+        this.particles.dust(b.x, b.y + b.hh, big ? 10 : 6, 50);
+        sfx.thud(big ? 420 : 220);
+      }
+    }
+    this.corpses = this.corpses.filter((c) => !c.done);
+  }
+
+  // A hanging cage drops: its chain was cut.
+  cutCage(c, vx = 0) {
+    if (!c.hang || c.cut) return;
+    c.cut = true;
+    c.body.setMass(5);
+    c.body.vx = vx; c.body.vy = 40;
+    c.flung = true;
+    sfx.clink(1); sfx.snap();
+    this.particles.sparks(c.hang.ax, c.body.y - c.body.hh - 4, 0, -1, 8, 160);
+    if (this.director) this.director.event('cageCut');
+  }
+
+  // Something heavy hit cracked stone hard enough: it gives way.
+  breakWall(b, x, y, nx, ny, momentum) {
+    if (b.broken) return;
+    b.broken = true;
+    this.rebuildSolids();
+    const P = this.particles;
+    for (let i = 0; i < 4; i++) P.chunks(b.x + b.w / 2, b.y + 10 + i * (b.h - 20) / 3, -nx || 1, -ny - 0.3, ['#7c6479', '#5f4b63', '#a8909f', '#3f3149', '#2a2033'], 10, 260);
+    P.dust(b.x + b.w / 2, b.y + b.h - 6, 14, 90);
+    P.spray(b.x + b.w / 2, b.y + b.h, 0, -1, 16, 160);
+    this.impacts.hit({ kind: 'env', x, y, nx, ny, speed: 900, mass: 7, material: 'tower', big: true });
+    this.camera.shake(0.45);
+    sfx.crumble();
+    this.flash('The wall gives way', null, 1.4);
+    void momentum;
+  }
+  // check a body slamming into a breakable
+  tryBreak(box, vin, mass, x, y, nx, ny) {
+    if (!box || box.mat !== 'cracked' || box.broken) return;
+    const m = vin * mass;
+    if (m >= box.need) this.breakWall(box, x, y, nx, ny, m);
+    else if (vin > 150) { box.shake = 0.12; sfx.thud(200 + vin * 0.3); if (this.director) this.director.event('crackTry'); }
   }
 
   // ---- spawning through the tower doorways (or out of the sky) ----
@@ -82,7 +218,7 @@ export class World {
   }
   spawnAtDoor(type, door, scale) {
     let x, y, side = 0;
-    if (door === 'sky') { x = 150 + Math.random() * 180; y = -14; }
+    if (door === 'sky') { const sk = this.level.sky; x = sk.x0 + Math.random() * (sk.x1 - sk.x0); y = sk.y; }
     else { const d = this.arena.doors[door]; x = d.x; y = d.y; side = d.side; }
     const e = this.spawnEnemy(type, x, y);
     if (door !== 'sky') { e.body.y = y - e.body.hh - 0.01; e.body.vx = -side * 50; e.body.onGround = true; }
@@ -100,8 +236,8 @@ export class World {
   // ---- attack director: only a few enemies may commit to an attack at once ----
   // Not a queue: everyone presses in and attacks when ready. The director only
   // spaces attack starts apart and caps how many are mid-attack at once.
-  maxAttackers() { return Math.min(5, 2 + Math.floor(Math.max(0, this.waves.current - 2) / 3)); }
-  attackSpacing() { const n = Math.max(1, this.waves.current); return Math.max(0.25, 0.85 - (n - 1) * 0.06); }
+  maxAttackers() { return Math.min(5, 2 + Math.floor(Math.max(0, this.tier() - 2) / 3)); }
+  attackSpacing() { const n = Math.max(1, this.tier()); return Math.max(0.25, 0.85 - (n - 1) * 0.06); }
   requestToken(e) {
     if (this.attackers.has(e)) return true;
     for (const a of this.attackers) if (a.dead) this.attackers.delete(a);
@@ -130,6 +266,22 @@ export class World {
       if (gap >= -2 && gap < 40 && (!best || s.y < best.y)) best = s;
     }
     return best;
+  }
+
+  // A hanging cage swings a little on its chain; a thrown scythe crossing the chain cuts it.
+  updateCage(c, dt) {
+    const H = c.hang, b = c.body;
+    H.w += (-9.8 * Math.sin(H.th) * 30 / H.len - H.w * 0.8) * dt;
+    H.th += H.w * dt;
+    const r = H.len + b.hh;
+    b.x = H.ax + Math.sin(H.th) * r; b.y = H.ay + Math.cos(H.th) * r;
+    b.vx = 0; b.vy = 0;
+    c.syncBox();
+    const ch = this.chain, h = ch.head;
+    if ((ch.state === 'out' || ch.state === 'retract') && h.speed() > 180) {
+      const tx = H.ax + Math.sin(H.th) * H.len, ty = H.ay + Math.cos(H.th) * H.len;
+      if (segX(h.x - h.vx * dt * 1.5, h.y - h.vy * dt * 1.5, h.x, h.y, H.ax, H.ay, tx, ty)) this.cutCage(c, h.vx * 0.15);
+    }
   }
 
   hookables() {
@@ -174,6 +326,7 @@ export class World {
     this.chain.control(dt, inp, this.hero.aim);
     for (const e of this.enemies) e.update(dt);
     for (const c of this.crates) {
+      if (c.hang && !c.cut) continue;
       c.body.vy += CFG.gravity * dt;
       if (c.body.onGround) c.body.vx = approach(c.body.vx, 0, 500 * dt);
     }
@@ -187,12 +340,19 @@ export class World {
       this.handleImpact(e, r, vx, vy);
     }
     for (const c of this.crates) {
+      if (c.hang && !c.cut) { this.updateCage(c, dt); continue; }
       const b = c.body, vy = b.vy, vx0 = b.vx;
       const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, 0.15);
       b.onGround = r.hitY > 0;
       if (r.hitY > 0 && vy > 200) { sfx.thud(vy * 0.6); this.particles.dust(b.x, b.y + 8, 4); }
       const cvin = Math.max(r.hitX ? Math.abs(vx0) : 0, r.hitY ? Math.abs(vy) : 0);
+      if (r.hitX || r.hitY) {
+        const box = r.hitX ? r.boxX : r.boxY;
+        this.tryBreak(box, cvin, b.mass, b.x - (r.hitX || 0) * b.hw, b.y - (r.hitY || 0) * b.hh, r.hitX ? -r.hitX : 0, r.hitY ? -r.hitY : 0);
+        if (c.cage && r.hitY > 0 && vy > 300) { this.particles.chunks(b.x, b.y + 8, 0, -1, ['#7a7282', '#3a3341', '#b6aebd'], 6, 140); sfx.clink(1); }
+      }
       if ((r.hitX || r.hitY) && c.flung && cvin > 260) this.impacts.hit({ kind: 'env', x: b.x, y: b.y, nx: r.hitX ? -r.hitX : 0, ny: r.hitY ? -r.hitY : 0, speed: cvin, mass: 3, material: 'crate', target: c });
+      if (c.cage && c.cut && b.vy > 150) this.cageCrush(c);
       if (c.flung && b.speed() < 60) c.flung = false;
       c.syncBox();
     }
@@ -209,9 +369,11 @@ export class World {
     // 5. visuals, waves, cleanup
     this.chain.updateLinks(dt);
     this.hero.updateScarf(dt);
-    this.waves.update(dt);
+    if (this.mode === 'keep') { if (this.director) this.director.update(dt); } else this.waves.update(dt);
+    for (const b of this.breakables) b.shake = Math.max(0, b.shake - dt);
     for (const k of Object.keys(this.doorFx)) this.doorFx[k] = Math.max(0, this.doorFx[k] - dt);
     this.impacts.step(dt);
+    this.stepCorpses(dt);
     for (const m of this.markers) m.t -= dt;
     this.markers = this.markers.filter((m) => m.t > 0);
     for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i].dead) this.enemies.splice(i, 1);
@@ -221,6 +383,10 @@ export class World {
     if (!r.hitX && !r.hitY) return;
     e.onImpact(r, vx);
     const vin = Math.max(r.hitX ? Math.abs(vx) : 0, r.hitY ? Math.abs(vy) : 0);
+    if (e.flung || (e.type === 'brute' && e.state === 'charge')) {
+      const box = Math.abs(r.hitX ? vx : 0) >= Math.abs(r.hitY ? vy : 0) ? r.boxX || r.boxY : r.boxY || r.boxX;
+      this.tryBreak(box, vin, e.body.mass, e.body.x - (r.hitX || 0) * e.body.hw, e.body.y - (r.hitY || 0) * e.body.hh, r.hitX ? -r.hitX : 0, r.hitY ? -r.hitY : 0);
+    }
     if (e.flung && vin > CFG.impactThreshold) {
       const dmg = (vin - CFG.impactThreshold) * CFG.impactDamage;
       const nx = r.hitX ? -r.hitX : 0, ny = r.hitY ? -r.hitY : 0;
@@ -264,6 +430,7 @@ export class World {
     this.impacts.hit({ kind: ik, x, y, nx: dx, ny: dy, speed: meta.speed, mass: e.body.mass, moverMass: meta.moverMass,
       dmg, target: e, source: meta.source, material: meta.material, colors: e.colors });
     if (this.debug) this.markers.push({ kind: 'dmg', x, y: y - 6, v: Math.round(dmg), t: 0.8 });
+    if (dmg >= (e.type === 'brute' ? 14 : 3)) e.interrupt();
     if (e.hp <= 0) this.kill(e);
   }
 
@@ -273,7 +440,10 @@ export class World {
     this.releaseToken(e);
     const b = e.body;
     const big = e.type === 'brute';
-    this.particles.chunks(b.x, b.y, b.vx, b.vy - 100, e.colors, Math.round((big ? 24 : 12) * CFG.fxDebris), big ? 220 : 170);
+    // death plays out: the body is thrown, topples and breaks apart (see stepCorpses)
+    this.corpses.push({ e, t: 0, side: sign(b.vx) || -e.facing, spin: 0 });
+    b.vy = Math.min(b.vy, -120); b.vx = b.vx * 0.6 + (sign(b.vx) || -e.facing) * 40;
+    this.particles.chunks(b.x, b.y, b.vx, b.vy - 100, e.colors, Math.round((big ? 10 : 5) * CFG.fxDebris), big ? 200 : 150);
     this.particles.sparks(b.x, b.y, 0, -1, 8, 200);
     this.camera.shake(big ? 0.35 : 0.12);
     this.hitstop.add(Math.min(CFG.fxHitStopMax, (big ? 0.1 : 0.04) * CFG.hitStop));
@@ -366,8 +536,8 @@ export class World {
     }
   }
 
-  spikeCheck() {
-    const s = this.spikes;
+  spikeCheck() { for (const s of this.spikes) this.spikeCheckOne(s); }
+  spikeCheckOne(s) {
     for (const e of this.enemies) {
       if (e.dead || e.spikeCD > 0 || !overlapBox(e.body.box(), s)) continue;
       if (e.type === 'brute') {
@@ -387,6 +557,7 @@ export class World {
   onHeroDeath() {
     this.state = 'dead';
     this.chain.retract();
+    if (this.mode === 'keep') return;
     // personal bests
     try {
       const b = JSON.parse(localStorage.getItem('chaingame.best') || '{}');

@@ -1,8 +1,8 @@
 // Boot: canvas scaling, game modes (title / play / pause / over), the fixed
 // 120 Hz simulation loop with hit-stop, and input routing.
-import { W, H } from './game/arena.js';
 import { World } from './game/world.js';
 import { Renderer, RS } from './render/render.js';
+import { VW as W, VH as H } from './render/scene.js';
 import { Input } from './core/input.js';
 import { UI } from './ui/ui.js';
 import { initAudio, setSlowmo } from './core/audio.js';
@@ -15,14 +15,16 @@ const sctx = screen.getContext('2d');
 const low = document.createElement('canvas');
 const renderer = new Renderer(low);
 const world = new World();
+world.reset('keep');
 
 let mode = 'title';            // title | play | pause | over
 let deathTimer = 0;
 
 const actions = {
-  start() { if (mode === 'title') begin(); },
+  start(level) { if (mode === 'title') begin(level); },
   resume() { if (mode === 'pause') setMode(world.state === 'title' ? 'title' : 'play'); },
   restart() { begin(); },
+  title() { world.reset('keep'); setMode('title'); ui.showBest(); },
 };
 const ui = new UI(document.getElementById('ui'), actions);
 
@@ -30,9 +32,11 @@ function setMode(m) {
   mode = m;
   ui.setScreen(m === 'title' ? 'title' : m === 'pause' ? 'pause' : m === 'over' ? 'over' : 'none');
 }
-function begin() {
+let lastLevel = 'keep';
+function begin(level) {
   initAudio();
-  world.startRun();
+  lastLevel = level || lastLevel;
+  world.startRun(lastLevel);
   deathTimer = 0;
   setMode('play');
 }
@@ -74,15 +78,19 @@ function frame(now) {
   if (p.debug) world.debug = !world.debug;
   if (mode === 'title') {
     if (p.pause) { setMode('pause'); ui.controls.classList.remove('hidden'); }
-    else if (p.jump || p.launch || p.restart || p.yank || p.tether || p.reel) begin();
+    else if (p.tether && ui.endlessOpen) begin('arena');
+    else if (p.jump || p.launch || p.restart || p.yank || p.reel) begin('keep');
   } else if (mode === 'play') {
     if (p.pause) setMode('pause');
-    else if (p.restart) begin();
+    else if (p.restart && world.mode !== 'keep') begin();
   } else if (mode === 'pause') {
     if (p.pause) setMode(world.state === 'title' ? 'title' : 'play');
     else if (p.restart) begin();
   } else if (mode === 'over') {
-    if (p.restart || p.pause || p.jump) begin();
+    if (p.restart || p.pause || p.jump) {
+      if (world.state === 'won') { world.reset('keep'); setMode('title'); ui.showBest(); }
+      else begin();
+    }
   }
   for (const k of ['tuning', 'debug', 'pause', 'restart', 'help']) delete p[k];
 
@@ -107,12 +115,23 @@ function frame(now) {
     world.particles.update(world.hitstop.active ? real * 0.15 : real * world.timeScale, (x, y) => world.solidAt(x, y));
     world.camera.scale = CFG.fxShake;
     world.hitstop.cap = CFG.fxHitStopMax;
+    if (!world.hitstop.active) world.camera.follow(world, real);
     world.camera.update(real);
     world.impacts.update(real, world.hitstop.active);
+    world.lastDevice = input.device;
+    world.lockedTether = Math.max(0, (world.lockedTether || 0) - real);
     if (world.banner) { world.banner.t -= real; if (world.banner.t <= 0) world.banner = null; }
     if (mode === 'play' && world.state === 'dead') {
       deathTimer += real;
-      if (deathTimer > 1.4) { ui.showGameOver(world); mode = 'over'; }
+      if (deathTimer > 1.4) {
+        deathTimer = 0;
+        if (world.mode === 'keep') world.director.respawn();
+        else { ui.showGameOver(world); mode = 'over'; }
+      }
+    }
+    if (mode === 'play' && world.state === 'won') {
+      deathTimer += real;
+      if (deathTimer > 3.2) { deathTimer = 0; ui.showVictory(world); mode = 'over'; }
     }
   } else input.consume();
 

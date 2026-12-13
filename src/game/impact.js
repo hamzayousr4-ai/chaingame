@@ -62,7 +62,7 @@ export class Impacts {
     const P = w.particles, fx = CFG.fxDebris;
 
     // --- hit-stop: the max of what's asked, damped right after another stop ---
-    let stop = tier === 'light' ? 0.02 : tier === 'heavy' ? 0.04 + 0.04 * I : tier === 'crush' ? 0.095 + 0.03 * I : 0.03 + 0.08 * I;
+    let stop = tier === 'light' ? 0.02 : tier === 'heavy' ? 0.035 + 0.035 * I : tier === 'crush' ? 0.066 + 0.016 * I : 0.03 + 0.05 * I;
     if (o.kind === 'hook') stop = 0.02;
     if (this.stopGap < 0.08) stop *= 0.35;
     w.hitstop.add(Math.min(CFG.fxHitStopMax, stop * CFG.hitStop));
@@ -107,16 +107,18 @@ export class Impacts {
     // --- the impact frame: a high-contrast silhouette, only for crushing hits ---
     const frameWorthy = tier === 'crush' || (env && I > 0.75);
     if (frameWorthy && CFG.fxImpactFrames > 0 && this.frameCD <= 0) {
-      this.frame = { t: 0, dur: 0.075, x, y, nx, ny, targets: o.target ? [o.target] : [], seed: Math.random() * 1000, I };
+      // two beats of two frames each, played INSIDE the hit-stop (never added to it)
+      this.frame = { t: 0, dur: 0.067, x, y, nx, ny, targets: o.target && o.target.body ? [o.target] : [], seed: Math.random() * 1000, I };
       this.frameCD = 0.6;
-      w.hitstop.add(Math.min(CFG.fxHitStopMax, 0.09 * CFG.hitStop));
+      w.hitstop.add(Math.min(CFG.fxHitStopMax, 0.067 * CFG.hitStop));
     }
 
     // --- sound by tier ---
     if (o.kind === 'slice') sfx.slice(10 + 60 * I);
     else if (o.kind === 'spike') sfx.spike();
     else if (o.kind === 'armour') { sfx.clink(1); sfx.clink(1); }
-    else if (env) sfx.thud(300 + 500 * I);
+    else if (env) (o.material === 'crate' ? sfx.wood : sfx.stone)(300 + 500 * I);
+    else if (o.kind === 'body' || o.kind === 'dive' || o.kind === 'whip') sfx.flesh(200 + 500 * I);
     else if (tier !== 'light') sfx.thud(200 + 400 * I);
     if (tier === 'crush') sfx.crush();
     return { tier, I };

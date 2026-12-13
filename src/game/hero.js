@@ -13,6 +13,7 @@ export class Hero {
     this.facing = 1;
     this.swingDir = 1;
     this.hp = CFG.heroHP;
+    this.maxHp = CFG.heroHP;
     this.inv = 0;
     this.coyote = 0;
     this.jumpBuf = 0;
@@ -73,7 +74,9 @@ export class Hero {
         ax = Math.cos(a); ay = Math.sin(a);
       }
     } else {
-      ax = input.mouse.x - h.x; ay = input.mouse.y - h.y;
+      // the mouse is in view coordinates: add the camera to get world coordinates
+      const cam = this.world.camera;
+      ax = input.mouse.x + cam.x - h.x; ay = input.mouse.y + cam.y - h.y;
     }
     const n = norm(ax, ay);
     if (n.l > 0) this.aim = { x: n.x, y: n.y };
@@ -211,7 +214,7 @@ export class Hero {
     if (this.yankPose > 0) target = this.aim.x * 0.4;
     this.lean += (target - this.lean) * Math.min(1, dt * 14);
     // skid dust when reversing at speed
-    if (b.onGround && mx && Math.sign(mx) !== Math.sign(b.vx) && Math.abs(b.vx) > 110 && Math.random() < dt * 30) w.particles.dust(b.x, b.y + b.hh, 1, 40);
+    if (b.onGround && mx && Math.sign(mx) !== Math.sign(b.vx) && Math.abs(b.vx) > 110 && Math.random() < dt * 30) { w.particles.dust(b.x, b.y + b.hh, 1, 40); sfx.scrape(Math.abs(b.vx) * 0.6); }
   }
 
   move(dt) {
@@ -219,11 +222,15 @@ export class Hero {
     const vyIn = b.vy;
     const r = moveBody(b, b.vx * dt, b.vy * dt, w.solidsFor(b, this), 0);
     const ground = r.hitY > 0;
-    if (ground && !this.wasGround && vyIn > 180) {
-      this.squash = Math.min(0.3, vyIn / 2200);
-      if (vyIn > 250) { sfx.land(vyIn); w.particles.dust(b.x, b.y + b.hh, vyIn > 550 ? 8 : 3, vyIn > 550 ? 70 : 30); }
-      if (vyIn > 550) w.camera.shake(0.12);
+    if (ground && !this.wasGround && vyIn > 120) {
+      // landing reads by height: a soft tap, a dust puff, or a hard landing with a dip and a thump
+      this.squash = Math.min(0.32, vyIn / 2000);
+      if (vyIn > 250) { sfx.land(vyIn); w.particles.dust(b.x, b.y + b.hh, Math.round(2 + vyIn / 90), 20 + vyIn / 12); }
+      if (vyIn > 420) { sfx.hardLand(vyIn); w.particles.spray(b.x, b.y + b.hh, 0, -1, Math.round(vyIn / 80), 60 + vyIn / 8); w.camera.kick(0, 1, Math.min(2.5, (vyIn - 420) / 160)); }
     }
+    // first step from standing: a little push-off puff
+    if (ground && Math.abs(b.vx) > 40 && Math.abs(this.prevVx || 0) < 15) w.particles.dust(b.x - Math.sign(b.vx) * 4, b.y + b.hh, 2, 20);
+    this.prevVx = b.vx;
     // afterimage trail when moving fast
     const sp = Math.hypot(b.vx, b.vy);
     const lastT = this.trail[this.trail.length - 1];

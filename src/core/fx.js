@@ -1,32 +1,75 @@
 // Game-feel helpers: camera shake (trauma model), hit-stop, particles.
 import { rand } from './math.js';
 
-// Camera feedback: a small capped random shake (trauma) for chaos, and a
-// directional "kick" that snaps the view along an impact and springs back,
-// which reads as weight rather than wobble. Both round to whole pixels.
+// The camera. Position (x, y) is the top-left of the 320x180 view in world
+// units. It follows the hero with a little look-ahead in the direction of
+// travel, frames the floor he stands on (he sits a bit below centre so you
+// see what's above), follows freely when he leaves a vertical comfort band,
+// looks down when falling fast, stays inside the level, and frames the active
+// encounter's area. On top of that: a small capped random shake (trauma) and a
+// directional "kick" that snaps along an impact and springs back.
+// ox/oy are the final draw offsets, rounded to whole canvas pixels (half world px).
 export class Camera {
-  constructor() { this.trauma = 0; this.ox = 0; this.oy = 0; this.t = 0; this.kx = 0; this.ky = 0; this.kvx = 0; this.kvy = 0; this.scale = 1; }
+  constructor() { this.trauma = 0; this.ox = 0; this.oy = 0; this.t = 0; this.kx = 0; this.ky = 0; this.kvx = 0; this.kvy = 0; this.scale = 1;
+    this.x = 0; this.y = 0; this.look = 0; this.lookY = 0; this.groundY = 0; this.vw = 320; this.vh = 180; }
   shake(amount) { this.trauma = Math.min(0.6, this.trauma + amount * 0.6 * this.scale); }
   kick(nx, ny, px) {
     const m = Math.min(5, px);
     this.kx = Math.max(-5, Math.min(5, this.kx + nx * m));
     this.ky = Math.max(-5, Math.min(5, this.ky + ny * m));
   }
+  bounds(world) {
+    const L = world.level;
+    let x0 = 0, y0 = 0, x1 = L.w, y1 = L.h;
+    const enc = world.director && world.director.current && world.director.current();
+    if (enc) {
+      // frame the fight: keep the area's walls in view, with a small margin
+      const a = enc.area, m = 20;
+      x0 = Math.max(x0, a.x - m); x1 = Math.min(x1, a.x + a.w + m); y0 = Math.max(y0, a.y - m - 40); y1 = Math.min(y1, a.y + a.h + m + 30);
+    }
+    return { x0, y0, x1, y1 };
+  }
+  target(world) {
+    const hero = world.hero, hb = hero.body, vw = this.vw, vh = this.vh;
+    const hooked = world.chain.state === 'hooked' && world.chain.heroAttached;
+    if (hb.onGround || hooked || hero.wallSliding) this.groundY = hb.y;
+    let ty = this.groundY - vh * 0.6;
+    const sy = hb.y - this.y;
+    if (sy < vh * 0.28) ty = Math.min(ty, hb.y - vh * 0.28);
+    if (sy > vh * 0.72 || hb.vy > 250) ty = Math.max(ty, hb.y - vh * 0.6 + Math.min(40, Math.max(0, hb.vy - 250) * 0.12));
+    const tx = hb.x + this.look - vw / 2;
+    const B = this.bounds(world);
+    const clampAxis = (v, lo, hi, size) => (hi - lo <= size ? (lo + hi - size) / 2 : Math.max(lo, Math.min(hi - size, v)));
+    return { x: clampAxis(tx, B.x0, B.x1, vw), y: clampAxis(ty, B.y0, B.y1, vh), sy };
+  }
+  follow(world, dt) {
+    const hero = world.hero, hb = hero.body;
+    const wantLook = Math.max(-46, Math.min(46, hb.vx * 0.22)) + hero.facing * 14;
+    this.look += (wantLook - this.look) * Math.min(1, dt * 2.2);
+    const T = this.target(world);
+    const fastY = T.sy < this.vh * 0.2 || T.sy > this.vh * 0.8;
+    this.x += (T.x - this.x) * Math.min(1, dt * 5);
+    this.y += (T.y - this.y) * Math.min(1, dt * (fastY ? 9 : 3.5));
+  }
+  snap(world) {
+    this.look = world.hero.facing * 14; this.groundY = world.hero.body.y;
+    const T = this.target(world); this.x = T.x; this.y = T.y;
+    this.kx = this.ky = this.kvx = this.kvy = 0; this.trauma = 0;
+  }
   update(dt) {
     this.t += dt;
     this.trauma = Math.max(0, this.trauma - dt * 2.2);
-    // critically damped spring back to centre
     const k = 260, c = 2 * Math.sqrt(k);
     this.kvx += (-k * this.kx - c * this.kvx) * dt; this.kvy += (-k * this.ky - c * this.kvy) * dt;
     this.kx += this.kvx * dt; this.ky += this.kvy * dt;
     const s = this.trauma * this.trauma * 5;
-    this.ox = Math.round(s * Math.sin(this.t * 61.3) * Math.cos(this.t * 17.1) + this.kx);
-    this.oy = Math.round(s * Math.sin(this.t * 47.9 + 1.3) + this.ky);
+    const sx = s * Math.sin(this.t * 61.3) * Math.cos(this.t * 17.1) + this.kx;
+    const sy = s * Math.sin(this.t * 47.9 + 1.3) + this.ky;
+    this.ox = Math.round((-this.x + sx) * 2) / 2;
+    this.oy = Math.round((-this.y + sy) * 2) / 2;
   }
 }
 
-// Hit-stop freezes the simulation only (never audio, rendering, particles or
-// input). Requests take the max, never sum, and are capped.
 export class HitStop {
   constructor() { this.t = 0; this.cap = 0.14; }
   add(seconds) { this.t = Math.max(this.t, Math.min(this.cap, seconds)); }

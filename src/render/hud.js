@@ -3,7 +3,7 @@
 //   top-left:  hearts
 //   top-right: wave number + small pips for enemies left (or a breather bar)
 //   centre:    short fading banners ("Wave 7", "Wave 6 cleared  +1 heart")
-import { W, H } from '../game/arena.js';
+import { VW as W, VH as H } from './scene.js';
 import { CFG } from '../game/config.js';
 
 const F = {
@@ -51,20 +51,21 @@ export function drawHud(g, world, t) {
   const hero = world.hero, wv = world.waves;
   const a = 0.92;
   g.globalAlpha = a;
-  for (let i = 0; i < CFG.heroHP; i++) heart(g, 34 + i * 9, 8, i < hero.hp, i === hero.hp - 1 ? hero.healPulse : 0);
+  for (let i = 0; i < hero.maxHp; i++) heart(g, 8 + i * 9, 8, i < hero.hp, i === hero.hp - 1 ? hero.healPulse : 0);
   // wave + pips (right side, inside the tower)
-  if (wv.current > 0) {
+  if (world.mode === 'keep' && world.director) drawKeepHud(g, world, t);
+  if (world.mode !== 'keep' && wv.current > 0) {
     const label = `WAVE ${wv.current}`;
-    drawText(g, label, W - 34 - textWidth(label), 8, '#d8cfdf');
+    drawText(g, label, W - 8 - textWidth(label), 8, '#d8cfdf');
     if (wv.phase === 'fight') {
       const left = wv.remaining;
       const n = Math.min(left, 16);
-      for (let i = 0; i < n; i++) { g.fillStyle = '#c43a4a'; g.fillRect(W - 35 - i * 3, 16, 2, 2); }
-      if (left > 16) drawText(g, `+${left - 16}`, W - 35 - 16 * 3 - textWidth(`+${left - 16}`) - 1, 15, '#8f8099');
+      for (let i = 0; i < n; i++) { g.fillStyle = '#c43a4a'; g.fillRect(W - 9 - i * 3, 16, 2, 2); }
+      if (left > 16) drawText(g, `+${left - 16}`, W - 9 - 16 * 3 - textWidth(`+${left - 16}`) - 1, 15, '#8f8099');
     } else if (wv.phase === 'rest') {
       const k = Math.max(0, wv.timer / 4);
-      g.fillStyle = '#3a3044'; g.fillRect(W - 34 - 30, 16, 30, 1);
-      g.fillStyle = '#d8cfdf'; g.fillRect(W - 34 - 30, 16, Math.round(30 * (1 - k)), 1);
+      g.fillStyle = '#3a3044'; g.fillRect(W - 8 - 30, 16, 30, 1);
+      g.fillStyle = '#d8cfdf'; g.fillRect(W - 8 - 30, 16, Math.round(30 * (1 - k)), 1);
     }
   }
   g.globalAlpha = 1;
@@ -75,9 +76,37 @@ export function drawHud(g, world, t) {
     const alpha = Math.min(1, life * 2.5, (bn.total || (bn.total = life)) - life < 0.25 ? ((bn.total - life) / 0.25) : 1);
     g.globalAlpha = Math.max(0, alpha) * 0.95;
     const s = bn.small ? 1 : 2;
-    drawText(g, bn.text, Math.round(W / 2 - textWidth(bn.text, s) / 2), 58, '#ece4f0', s);
-    if (bn.sub) drawText(g, bn.sub, Math.round(W / 2 - textWidth(bn.sub) / 2), 58 + 6 * s + 4, bn.sub.includes('HEART') || bn.sub.includes('heart') ? '#e2566a' : '#a99cb8');
+    drawText(g, bn.text, Math.round(W / 2 - textWidth(bn.text, s) / 2), 36, '#ece4f0', s);
+    if (bn.sub) drawText(g, bn.sub, Math.round(W / 2 - textWidth(bn.sub) / 2), 36 + 6 * s + 4, bn.sub.includes('HEART') || bn.sub.includes('heart') ? '#e2566a' : '#a99cb8');
     g.globalAlpha = 1;
   }
-  void t; void H;
+  // hint line (keep): bottom centre, fades in and out
+  const d = world.director;
+  if (d && d.hint) {
+    const h = d.hint, txt = world.lastDevice === 'pad' ? h.h.pad : h.h.kbm;
+    g.globalAlpha = Math.min(1, h.t * 2, (5 - h.t) * 3) * 0.9;
+    drawText(g, txt, Math.round(W / 2 - textWidth(txt) / 2), H - 14, '#d8cfdf');
+    g.globalAlpha = 1;
+  }
+  if (world.lockedTether > 0) {
+    const txt = 'the tether is not yours yet';
+    g.globalAlpha = Math.min(1, world.lockedTether * 2) * 0.85;
+    drawText(g, txt, Math.round(W / 2 - textWidth(txt) / 2), H - 24, '#a99cb8');
+    g.globalAlpha = 1;
+  }
+  void t;
+}
+
+// keep: relics found (top right): grip, links, heart; dim until found
+function drawKeepHud(g, world) {
+  const taken = world.director.relicsTaken;
+  const kinds = ['grip', 'links', 'heart'];
+  kinds.forEach((k, i) => {
+    const x = W - 12 - (2 - i) * 9, y = 8;
+    const on = taken.has(k);
+    g.fillStyle = on ? (k === 'heart' ? '#e2566a' : '#d9d2e2') : '#3a3044';
+    if (k === 'heart') { g.fillRect(x, y + 1, 2, 2); g.fillRect(x + 3, y + 1, 2, 2); g.fillRect(x, y + 2, 5, 2); g.fillRect(x + 1, y + 4, 3, 1); g.fillRect(x + 2, y + 5, 1, 1); }
+    else if (k === 'grip') { g.fillRect(x, y + 1, 5, 4); g.fillRect(x + 4, y, 1, 2); }
+    else { g.fillRect(x, y, 2, 2); g.fillRect(x + 1, y + 2, 2, 2); g.fillRect(x + 3, y + 4, 2, 2); }
+  });
 }

@@ -44,3 +44,7 @@ body { font-family: 'Silkscreen', ui-monospace, Menlo, monospace; color: var(--i
 .t-btns button { flex: 1; font: inherit; font-size: 10px; background: #241a28; color: var(--ink); border: 1px solid #4a3a50; padding: 6px; cursor: pointer; }
 .t-msg { margin-top: 6px; color: var(--dim); word-break: break-all; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+.title .t-modes { margin-top: 14px; }
+.title .t-modes button.locked { opacity: 0.45; cursor: default; }
+.over .menu { display: flex; gap: 10px; justify-content: center; }

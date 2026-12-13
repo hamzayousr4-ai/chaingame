@@ -49,9 +49,10 @@ export class UI {
     root.innerHTML = `
       <div class="title screen">
         <div class="t-name">The Keeper</div>
-        <div class="t-sub">hold the keep. survive the night.</div>
+        <div class="t-sub">climb the keep. take it back.</div>
         <div class="t-best"></div>
-        <div class="t-cta">press any key or click to begin</div>
+        <div class="t-cta">press any key or click to enter the keep</div>
+        <div class="menu t-modes"><button data-a="endless" class="t-endless">Endless waves</button></div>
         <div class="t-hint">Esc / Start: controls</div>
       </div>
       <div class="pause screen hidden">
@@ -68,7 +69,7 @@ export class UI {
         <div class="o-title">The Keeper fell</div>
         <div class="o-stats"></div>
         <div class="o-best"></div>
-        <div class="menu"><button data-a="restart">Try again</button></div>
+        <div class="menu"><button data-a="restart" class="o-again">Try again</button><button data-a="title">Title</button></div>
         <div class="o-hint">R / Start</div>
       </div>
       <div class="tuning hidden">
@@ -86,7 +87,7 @@ export class UI {
       b.addEventListener('mousedown', (e) => e.stopPropagation());
       b.addEventListener('click', (e) => { e.stopPropagation(); this.onButton(b.dataset.a); });
     });
-    this.title.addEventListener('mousedown', () => this.actions.start());
+    this.title.addEventListener('mousedown', () => this.actions.start('keep'));
     this.buildTuning();
     this.showBest();
     this.setScreen('title');
@@ -94,15 +95,37 @@ export class UI {
 
   onButton(a) {
     if (a === 'resume') this.actions.resume();
+    if (a === 'title') this.actions.title();
+    if (a === 'endless') { if (this.endlessOpen) this.actions.start('arena'); }
     if (a === 'restart') this.actions.restart();
     if (a === 'controls') this.controls.classList.toggle('hidden');
     if (a === 'sound') { setMuted(!isMuted()); this.pause.querySelector('[data-a="sound"]').textContent = `Sound: ${isMuted() ? 'off' : 'on'}`; }
   }
 
   showBest() {
-    let b = {};
-    try { b = JSON.parse(localStorage.getItem('chaingame.best') || '{}'); } catch (e) { /* ignore */ }
-    this.title.querySelector('.t-best').textContent = b.wave ? `best: wave ${b.wave}` : '';
+    let b = {}, k = {};
+    try { b = JSON.parse(localStorage.getItem('chaingame.best') || '{}'); k = JSON.parse(localStorage.getItem('chaingame.keep') || '{}'); } catch (e) { /* ignore */ }
+    this.endlessOpen = !!k.cleared || /[?&]endless/.test(location.search);
+    const parts = [];
+    if (k.cleared) parts.push(`keep held in ${fmtTime(k.bestTime)}  ·  relics ${k.relics}/3`);
+    if (b.wave) parts.push(`endless best: wave ${b.wave}`);
+    this.title.querySelector('.t-best').textContent = parts.join('   ');
+    const e = this.title.querySelector('.t-endless');
+    e.textContent = this.endlessOpen ? 'Endless waves' : 'Endless waves: hold the keep to unlock';
+    e.classList.toggle('locked', !this.endlessOpen);
+  }
+  selectedLevel() { return 'keep'; }
+
+  showVictory(world) {
+    const d = world.director;
+    this.over.querySelector('.o-title').textContent = 'The keep is held';
+    this.over.querySelector('.o-stats').textContent = `${fmtTime(world.time)}  ·  ${world.kills} defeated  ·  ${d.deaths} falls  ·  relics ${d.relicsTaken.size}/3`;
+    const r = world.keepRecord;
+    const best = this.over.querySelector('.o-best');
+    best.textContent = r ? `best time ${fmtTime(r.bestTime)}  ·  endless waves unlocked` : '';
+    best.classList.remove('new');
+    this.over.querySelector('.o-again').textContent = 'Play again';
+    this.setScreen('over');
   }
 
   setScreen(name) {
@@ -115,6 +138,8 @@ export class UI {
   }
 
   showGameOver(world) {
+    this.over.querySelector('.o-title').textContent = 'The Keeper fell';
+    this.over.querySelector('.o-again').textContent = 'Try again';
     const wv = world.waves.current;
     this.over.querySelector('.o-stats').textContent = `wave ${wv}  ·  ${world.kills} defeated  ·  ${fmtTime(world.time)}`;
     const b = world.best;

@@ -96,7 +96,7 @@ export class Waves {
       this.phase = 'rest';
       this.timer = 4;
       const hero = w.hero;
-      const healed = hero.hp < CFG.heroHP;
+      const healed = hero.hp < hero.maxHp;
       if (healed) { hero.hp += 1; hero.healPulse = 1; }
       sfx.clear();
       w.banner = { text: `Wave ${this.index} cleared`, sub: healed ? '+1 heart' : '', t: 2.6, small: true };

@@ -1,33 +1,23 @@
-// The Moonlit Keep: everything that isn't a character.
-// Built after art/reference/world-mood-target.png, simplified: cool violet
-// moonlight, layered castle silhouettes in fog, chunky stone, red banners,
-// warm lantern light used sparingly.
+// Everything that isn't a character, built from the level data.
+// Cool violet moonlight, chunky hand-shaded stone, red banners, warm light
+// used sparingly. Works for any level: the keep and the endless arena.
 //
 // Layers (back to front):
-//   sky + moon + stars        (static, tiny parallax)
-//   clouds                    (drift)
-//   far castle + aqueduct     (parallax 2%)
-//   fog A                     (drift)
-//   mid ruins                 (parallax 5%)
-//   fog B (low)
-//   arena stone + decor       (static, pre-rendered)
+//   painted backdrop (user art, scrolls slowly with the camera) + fog band
+//   level stone + static decor      (pre-rendered once per level, world space)
+//   animated decor: chains, lanterns, rings' chains, gates, cracked stone, shrines, relics
 //   [entities drawn by Renderer]
-//   foreground foliage, lights, vignette
-import { W, H, GROUND_Y, WALL_L, WALL_R, PIT } from '../game/arena.js';
-import { BACKDROP } from './backdrop-data.js';
+//   motes, embers, additive lights, foreground foliage
+import { BACKDROP, BACKDROP_W, BACKDROP_H } from './backdrop-data.js';
+
+export const VW = 320, VH = 180;   // the view, in world units
 
 export const SC = {
-  sky: ['#1b1527', '#211a2e', '#282036', '#30273f', '#393048', '#433953', '#4e435f', '#5a4e6b', '#665a77', '#716585'],
-  moon: '#eee2de', moonS: '#d6c8cc', moonD: '#c2b2bb', moonGlow: '#8c7d9c',
-  cloud: '#4a3f5d', cloudL: '#5d5173', cloudMoon: '#8a7c98',
-  far: '#3e3450', farL: '#4a3f5c', farWin: '#6b4a52',
-  mid: '#2a2236', midL: '#352c43',
-  fog: '#6a5c80',
   stone: '#2a2033', stoneD: '#1e1626', mortar: '#110c17', stoneL: '#3f3149', stoneT: '#5f4b63', speck: '#33283d', stoneH: '#7c6479',
   ivy: '#241c2c', ivyL: '#33293c', leaf: '#46384f', grass: '#a8909f', grassD: '#6a5468',
-  fg: '#0d0912',
+  fg: '#0d0912', fog: '#6a5c80',
   banner: '#6a1c28', bannerL: '#8c2a38', bannerD: '#4a1018', emblem: '#d8b0a4',
-  iron: '#7a7282', ironL: '#b6aebd', ironD: '#3a3341',
+  iron: '#7a7282', ironL: '#b6aebd', ironD: '#3a3341', ironDD: '#221c28',
   warm: '#ffcf8a', warmD: '#e08a4a',
 };
 
@@ -37,274 +27,49 @@ function seeded(seed) {
 }
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
-// Dithered blend of a colour into an area, k(x,y) in 0..1.
+// Dithered blend of a colour into an area, k(x,y) in 0..1. Transparent pixels stay transparent.
 function tint(g, x0, y0, w, h, color, kfn) {
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+  w = Math.min(g.canvas.width - x0, Math.floor(w)); h = Math.min(g.canvas.height - y0, Math.floor(h));
+  if (w <= 0 || h <= 0) return;
   const img = g.getImageData(x0, y0, w, h), c = hex(color);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = (y * w + x) * 4;
+    if (img.data[p + 3] === 0) continue;
     const k = kfn(x + x0, y + y0);
     if (k <= 0) continue;
-    // ordered dither so blends stay pixel-crisp
-    const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5][(y & 3) * 4 + (x & 3)] / 16;
+    const bayer = BAYER[(y & 3) * 4 + (x & 3)] / 16;
     const kk = k > bayer * 0.6 + 0.2 ? Math.min(1, k * 1.2) : k * 0.5;
-    const p = (y * w + x) * 4;
     img.data[p] += (c[0] - img.data[p]) * kk; img.data[p + 1] += (c[1] - img.data[p + 1]) * kk; img.data[p + 2] += (c[2] - img.data[p + 2]) * kk;
   }
   g.putImageData(img, x0, y0);
 }
 
 export class Scene {
-  constructor() { this.built = false; this.t = 0; }
+  constructor() { this.levelId = null; }
 
   build(world) {
-    this.world = world;
-    this.backdrop = new Image();
-    this.backdrop.src = BACKDROP;
-    this.buildFog();
-    this.buildArena(world);
-    this.buildForeground();
-    this.buildGlows();
-    this.built = true;
+    this.levelId = world.level.id + ':' + world.levelSerial;
+    if (!this.backdrop) { this.backdrop = new Image(); this.backdrop.src = BACKDROP; }
+    if (!this.fogA) this.buildFog();
+    if (!this.glowWarm) this.buildGlows();
+    this.buildLevel(world);
   }
 
   buildFog() {
-    const mk = (h, density) => {
-      const c = canvas(W * 2, h), g = c.getContext('2d', { willReadFrequently: true });
-      tint(g, 0, 0, c.width, h, SC.fog, (x, y) => {
-        const band = Math.sin((y / h) * Math.PI);
-        const wave = 0.6 + 0.4 * Math.sin(x / 37) * Math.sin(x / 91 + 1);
-        return band * wave * density;
-      });
-      return c;
-    };
-    this.fogA = mk(60, 0.55);
-    this.fogB = mk(40, 0.35);
-  }
-
-  // ---------------- arena stone + decor (static) ----------------
-  buildArena(world) {
-    const c = canvas(W, H), g = c.getContext('2d');
-    const rnd = seeded(11);
-    const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
-    // Hand-shaded bricks: each brick gets its own tone, a lit top-left edge,
-    // a shadowed bottom-right edge, the odd chipped corner, crack or missing
-    // brick. Matches the chunky ruin stonework in the backdrop.
-    const bricks = (x0, y0, w, h, bw, bh) => {
-      P(x0, y0, SC.mortar, w, h);
-      for (let r = 0, y = y0; y < y0 + h; r++, y += bh) {
-        let x = x0 - ((r % 2) ? Math.floor(bw / 2) : 0) - Math.floor(rnd() * 3);
-        while (x < x0 + w) {
-          const bwi = bw - 2 + Math.floor(rnd() * 5);
-          const bx0 = Math.max(x0, x), bx1 = Math.min(x0 + w, x + bwi - 1);
-          const by0 = y, by1 = Math.min(y0 + h, y + bh - 1);
-          if (bx1 - bx0 >= 1 && by1 - by0 >= 1) {
-            const roll = rnd();
-            if (roll < 0.025) {
-              P(bx0, by0, '#0c0811', bx1 - bx0, by1 - by0);                 // missing brick
-              P(bx0, by0, SC.stoneD, bx1 - bx0, 1);
-            } else {
-              const tone = roll < 0.3 ? SC.stone : roll < 0.55 ? SC.speck : roll < 0.8 ? SC.stoneD : roll < 0.9 ? '#251c2d' : SC.stone;
-              P(bx0, by0, tone, bx1 - bx0, by1 - by0);
-              if (rnd() < 0.7) P(bx0, by0, SC.stoneL, bx1 - bx0 - (rnd() < 0.5 ? 1 : 0), 1);   // lit top edge (not always)
-              if (rnd() < 0.45) P(bx0, by0, SC.stoneL, 1, by1 - by0);                        // lit left edge
-              P(bx0, by1 - 1, SC.stoneD, bx1 - bx0, 1);                     // shadowed bottom
-              if (rnd() < 0.35) P(bx0 + 1 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 2)), by0 + 1 + Math.floor(rnd() * Math.max(1, by1 - by0 - 2)), SC.speck);
-              if (rnd() < 0.25) P(bx1 - 1, by0, SC.mortar);                  // chipped corner
-              if (rnd() < 0.12) {                                            // hairline crack
-                let cx = bx0 + 2 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 4)), cy = by0 + 1;
-                for (let k = 0; k < by1 - by0 - 1; k++) { P(cx, cy + k, SC.mortar); if (rnd() < 0.5) cx += rnd() < 0.5 ? 1 : -1; }
-              }
-              if (rnd() < 0.06) P(bx0 + 1, by0 + 1, SC.stoneH);              // a glint of moonlight
-            }
-          }
-          x += bwi;
-        }
-      }
-    };
-    // pale grass tufts like the backdrop's
-    const tuft = (x, y) => {
-      const n = 2 + Math.floor(rnd() * 3);
-      for (let i = 0; i < n; i++) {
-        const hgt = 2 + Math.floor(rnd() * 3);
-        const lean = rnd() < 0.5 ? -1 : 1;
-        for (let k = 0; k < hgt; k++) P(x + i * 2 - n + (k > hgt / 2 ? lean : 0), y - 1 - k, k > hgt - 2 ? SC.grass : SC.grassD);
-      }
-    };
-    const oyOf = () => 0;
-    const trim = (x0, x1, y) => {
-      // hanging stalactite trim under beams and balconies (from the reference)
-      for (let x = x0; x < x1; x += 1 + Math.floor(rnd() * 3)) {
-        const d = rnd() < 0.18 ? 3 + Math.floor(rnd() * 5) : Math.floor(rnd() * 3);
-        P(x, y, SC.stoneD, 2, d);
-        if (d > 3) P(x, y + d, SC.mortar, 1, 1);
-      }
-    };
-    const ivy = (x0, x1, y, hang) => {
-      for (let x = x0; x < x1; x++) {
-        if (rnd() < 0.45) P(x, y - 1 - Math.floor(rnd() * 2), rnd() > 0.5 ? SC.ivy : SC.ivyL);
-        if (hang && rnd() < 0.12) {
-          const L = 3 + Math.floor(rnd() * hang);
-          for (let k = 0; k < L; k++) P(x + (k % 3 === 2 ? 1 : 0), y + k, k % 2 ? SC.ivyL : SC.ivy);
-          P(x - 1, y + L - 1, SC.leaf);
-        }
-      }
-    };
-
-    for (const s of world.staticSolids) {
-      if (s.mat === 'bound') continue;
-      const x0 = Math.max(0, s.x), x1 = Math.min(W, s.x + s.w), y0 = Math.max(0, s.y), y1 = Math.min(H, s.y + s.h);
-      if (x1 <= x0 || y1 <= y0) continue;
-      if (s.mat === 'pitfloor') { P(x0, y0, '#140f18', x1 - x0, y1 - y0); continue; }
-      if (s.mat === 'tower') {
-        bricks(x0, y0, x1 - x0, y1 - y0, 10, 6);
-        const face = s.side < 0 ? x1 - 1 : x0;
-        P(face, y0, SC.stoneL, 1, y1 - y0);                       // moonlit inner edge
-        P(s.side < 0 ? x1 - 2 : x0 + 1, y0, SC.stone, 1, y1 - y0);
-        // arrow-slit windows high up
-        for (const wy of [12, 98]) P((x0 + x1) / 2 - 1, wy, '#0e0a12', 3, 10);
-        // chunky edge stones sticking out of the face
-        for (let y = 60; y < GROUND_Y; y += 17 + Math.floor(rnd() * 12)) P(s.side < 0 ? x1 - 1 : x0 - 1, y, SC.stoneT, 2, 5);
-        continue;
-      }
-      if (s.mat === 'aqueduct') {
-        bricks(x0, y0, x1 - x0, y1 - y0, 14, 8);
-        // the broken underside of the span: a jagged arch remnant
-        for (let x = x0; x < x1; x++) {
-          const t = (x - x0) / (x1 - x0);
-          const d = Math.floor(Math.sin(t * Math.PI) * 6 + rnd() * 3);
-          P(x, y1 - 1, SC.stoneD, 1, 1);
-          if (d > 0 && x > x0 + 6 && x < x1 - 6) g.clearRect(x, y1 - d, 1, d);
-        }
-        trim(x0, x1, y1);
-        P(x0, y0, SC.stoneL, 1, y1 - y0); P(x1 - 1, y0, SC.stoneD, 1, y1 - y0);
-        continue;
-      }
-      bricks(x0, y0, x1 - x0, y1 - y0, s.mat === 'ground' ? 12 : 10, s.mat === 'ground' ? 7 : 5);
-      // capstone: a lit, slightly lumpy top edge on walkable surfaces
-      P(x0, s.y, SC.stoneT, x1 - x0, 1);
-      P(x0, s.y + 1, SC.stoneL, x1 - x0, 1);
-      for (let x = x0; x < x1; x++) { if (rnd() > 0.8) P(x, s.y + 2, SC.stoneL); if (rnd() > 0.93) P(x, s.y - 1, SC.stoneT, 1 + Math.floor(rnd() * 3), 1); }
-      for (let x = x0 + 3; x < x1 - 3; x += 9 + Math.floor(rnd() * 20)) if (rnd() < 0.6) tuft(x, s.y);
-      // crumbly ends on free-standing ledges and beams
-      if (s.mat === 'ledge' || s.mat === 'beam') {
-        const endX = s.x + s.w / 2 < W / 2 ? x1 - 1 : x0;
-        const dir = s.x + s.w / 2 < W / 2 ? -1 : 1;
-        for (let y = s.y; y < y1; y++) { const bite = Math.floor(rnd() * 3); for (let k = 0; k < bite; k++) g.clearRect(endX + dir * k, y, 1, 1); }
-      }
-      if (s.mat === 'ledge' || s.mat === 'beam') {
-        P(x0, y1 - 1, SC.stoneD, x1 - x0, 1);
-        trim(x0 + 2, x1 - 2, y1);
-        // end cap / corbel
-        const endX = s.x < W / 2 ? x1 - 3 : x0;
-        P(endX, s.y - 1, SC.stoneT, 3, s.h + 1);
-        ivy(x0, x1, s.y, s.mat === 'beam' ? 10 : 6);
-      }
-      if (s.mat === 'ground') ivy(x0 + 4, x1 - 4, s.y, 0);
+    const c = canvas(VW * 2, 60), g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = SC.fog; g.fillRect(0, 0, c.width, c.height);
+    const img = g.getImageData(0, 0, c.width, c.height);
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const band = Math.sin((y / c.height) * Math.PI);
+      const wave = 0.6 + 0.4 * Math.sin(x / 37) * Math.sin(x / 91 + 1);
+      const k = band * wave * 0.55;
+      img.data[(y * c.width + x) * 4 + 3] = k > BAYER[(y & 3) * 4 + (x & 3)] / 16 * 0.9 + 0.05 ? 255 : 0;
     }
-
-    // doorways in the tower faces (enemies step out of the dark)
-    for (const key of Object.keys(world.arena.doors)) {
-      const d = world.arena.doors[key];
-      const dx = d.side < 0 ? WALL_L - 14 : WALL_R + 2, top = d.y - 24;
-      P(dx - 1, top - 1, SC.stoneT, 14, 1);
-      for (let y = 0; y < 24; y++) {
-        const inset = y < 5 ? [5, 3, 2, 1, 0][y] : 0;
-        P(dx + inset, top + y, '#0b080e', 12 - inset * 2, 1);
-      }
-      P(dx - 1, top, SC.stoneL, 1, 24); P(dx + 12, top, SC.stoneD, 1, 24);
-    }
-
-    // spike pit
-    const sp = world.spikes;
-    P(sp.x, sp.y + sp.h - 2, '#3a1018', sp.w, 2);
-    for (let x = sp.x + 1; x < sp.x + sp.w - 3; x += 5) {
-      for (let k = 0; k < sp.h; k++) {
-        const half = Math.floor((k / sp.h) * 2.5);
-        P(x + 2 - half, sp.y + k, k < 2 ? '#b0303c' : k < 4 ? SC.ironL : SC.iron, half * 2 + 1, 1);
-      }
-    }
-    // rubble along the floor
-    for (let i = 0; i < 14; i++) {
-      const rx = WALL_L + 6 + Math.floor(rnd() * (WALL_R - WALL_L - 12));
-      if (rx > PIT.x - 6 && rx < PIT.x + PIT.w + 6) continue;
-      const rw = 2 + Math.floor(rnd() * 4), rh = 1 + Math.floor(rnd() * 2);
-      P(rx, GROUND_Y - rh, SC.stone, rw, rh); P(rx, GROUND_Y - rh, SC.stoneL, rw, 1);
-    }
-    const dec = world.arena.decor;
-    // statue on the right balcony: a hooded figure leaning on a spear
-    { const s = dec.statue, x = s.x - 7, y = s.y;
-      P(x + 1, y - 4, SC.stoneD, 12, 4);                     // plinth
-      P(x + 2, y - 26, SC.stone, 10, 22);                    // robe
-      P(x + 3, y - 32, SC.stone, 7, 7); P(x + 4, y - 33, SC.stone, 5, 1);   // hood
-      P(x + 5, y - 30, '#0e0a12', 3, 3);                     // face shadow
-      P(x + 2, y - 26, SC.stoneL, 1, 22); P(x + 3, y - 32, SC.stoneL, 1, 6);
-      P(x + 11, y - 40, SC.iron, 1, 38); P(x + 10, y - 43, SC.ironL, 3, 3); // spear
-      P(x + 3, y - 18, SC.stoneD, 8, 1); P(x + 4, y - 10, SC.stoneD, 7, 1); }
-    // brazier bowl (flame is animated, drawn per frame)
-    { const b = dec.brazier; P(b.x - 5, b.y - 6, SC.ironD, 10, 3); P(b.x - 4, b.y - 3, SC.ironD, 1, 3); P(b.x + 3, b.y - 3, SC.ironD, 1, 3); P(b.x - 5, b.y - 6, SC.iron, 10, 1); }
-    // banners hanging from the beams: torn deep red cloth with a star emblem
-    for (const b of dec.banners) {
-      const x = b.x - 7;
-      P(x - 1, b.y, SC.ironD, 16, 2);
-      for (let y = 0; y < b.h; y++) {
-        const tear = y > b.h - 6 ? [0, 2, 4, 6, 8, 10, 12].filter((tx) => rnd() < (y - (b.h - 6)) / 6) : [];
-        for (let xx = 0; xx < 14; xx++) {
-          if (tear.includes(xx)) continue;
-          P(x + xx, b.y + 2 + y, xx === 0 ? SC.bannerL : xx === 13 ? SC.bannerD : (xx + y) % 9 === 0 ? SC.bannerD : SC.banner);
-        }
-      }
-      const ex = x + 7, ey = b.y + 16;
-      P(ex, ey - 5, SC.emblem, 1, 11); P(ex - 5, ey, SC.emblem, 11, 1);
-      P(ex - 2, ey - 2, SC.emblem, 5, 5); P(ex - 1, ey - 1, SC.banner, 3, 3); P(ex, ey, SC.emblem);
-    }
-    // grime: stone darkens toward the floor and under every overhang (ambient occlusion)
-    const shade = (x0, y0, w, h, k) => tint(g, Math.max(0, x0), Math.max(0, y0), Math.min(W, x0 + w) - Math.max(0, x0), Math.min(H, y0 + h) - Math.max(0, y0), '#0a0610', k);
-    shade(0, 150, WALL_L, GROUND_Y - 150, (x, y) => (y - 150) / (GROUND_Y - 150) * 0.45 * (g.getImageData ? 1 : 1));
-    shade(WALL_R, 150, W - WALL_R, GROUND_Y - 150, (x, y) => (y - 150) / (GROUND_Y - 150) * 0.45);
-    shade(0, GROUND_Y + 4, W, H - GROUND_Y - 4, (x, y) => Math.min(0.55, (y - GROUND_Y) / 40));
-    for (const sld of world.staticSolids) {
-      if (sld.mat !== 'ledge' && sld.mat !== 'beam') continue;
-      // the wall just under a ledge sits in its shadow
-      const tx = sld.x < W / 2 ? 0 : WALL_R, tw = sld.x < W / 2 ? WALL_L : W - WALL_R;
-      shade(tx, sld.y + sld.h, tw, 14, (x, y) => 0.5 * (1 - (y - sld.y - sld.h) / 14));
-    }
-    // ivy creeping down the tower faces
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < 4; k++) {
-        const fx = side < 0 ? WALL_L - 2 - Math.floor(rnd() * 10) : WALL_R + 1 + Math.floor(rnd() * 10);
-        const fy = 20 + Math.floor(rnd() * 180), L = 10 + Math.floor(rnd() * 26);
-        let vx = fx;
-        for (let j = 0; j < L; j++) {
-          P(vx, fy + j, j % 3 ? SC.ivy : SC.ivyL);
-          if (rnd() < 0.3) P(vx + (rnd() < 0.5 ? -1 : 1), fy + j, SC.leaf);
-          if (rnd() < 0.15) vx += rnd() < 0.5 ? -1 : 1;
-        }
-      }
-    }
-    this.arena = c;
-  }
-
-  buildForeground() {
-    // dark foliage silhouettes in the bottom corners, like the reference
-    const c = canvas(W, H), g = c.getContext('2d');
-    const rnd = seeded(31);
-    const leafCluster = (cx, cy, r, n) => {
-      for (let i = 0; i < n; i++) {
-        const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * r;
-        const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d * 0.8);
-        g.fillStyle = rnd() > 0.82 ? '#1e1826' : SC.fg;
-        g.fillRect(x, y, 3, 2); g.fillRect(x + 1, y - 1, 1, 1);
-      }
-    };
-    leafCluster(10, 258, 26, 220);
-    leafCluster(470, 262, 22, 180);
-    leafCluster(36, 270, 14, 60);
-    // a few hanging vines from the very top corners
-    for (const vx of [6, 473]) {
-      const L = 18 + Math.floor(rnd() * 30);
-      for (let k = 0; k < L; k++) { g.fillStyle = SC.fg; g.fillRect(vx + (k % 5 === 4 ? 1 : 0), k, 1, 1); if (k % 4 === 0) g.fillRect(vx - 1, k, 3, 1); }
-    }
-    this.fg = c;
+    g.putImageData(img, 0, 0);
+    this.fogA = c;
   }
 
   buildGlows() {
@@ -318,31 +83,256 @@ export class Scene {
     this.glowWarm = mk(42, 'rgba(255,190,120,A)', 0.42);
     this.glowSmall = mk(18, 'rgba(255,210,150,A)', 0.5);
     this.glowRed = mk(16, 'rgba(255,60,60,A)', 0.6);
+    this.glowCool = mk(26, 'rgba(200,190,255,A)', 0.45);
+  }
+
+  // ---------------- level stone + static decor ----------------
+  buildLevel(world) {
+    const L = world.level;
+    const c = canvas(L.w, L.h), g = c.getContext('2d', { willReadFrequently: true });
+    const rnd = seeded(11);
+    const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
+    const solids = L.solids.filter((s) => s.mat !== 'bound');
+    const solidAt = (x, y, except) => solids.some((s) => s !== except && x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h);
+
+    // Hand-shaded bricks: own tone per brick, lit top-left edge, shadowed
+    // bottom, chips, hairline cracks, the odd missing brick and moon glint.
+    const bricks = (x0, y0, w, h, bw, bh) => {
+      P(x0, y0, SC.mortar, w, h);
+      for (let r = 0, y = y0; y < y0 + h; r++, y += bh) {
+        let x = x0 - ((r % 2) ? Math.floor(bw / 2) : 0) - Math.floor(rnd() * 3);
+        while (x < x0 + w) {
+          const bwi = bw - 2 + Math.floor(rnd() * 5);
+          const bx0 = Math.max(x0, x), bx1 = Math.min(x0 + w, x + bwi - 1);
+          const by0 = y, by1 = Math.min(y0 + h, y + bh - 1);
+          if (bx1 - bx0 >= 1 && by1 - by0 >= 1) {
+            const roll = rnd();
+            if (roll < 0.025) { P(bx0, by0, '#0c0811', bx1 - bx0, by1 - by0); P(bx0, by0, SC.stoneD, bx1 - bx0, 1); }
+            else {
+              const tone = roll < 0.3 ? SC.stone : roll < 0.55 ? SC.speck : roll < 0.8 ? SC.stoneD : roll < 0.9 ? '#251c2d' : SC.stone;
+              P(bx0, by0, tone, bx1 - bx0, by1 - by0);
+              if (rnd() < 0.7) P(bx0, by0, SC.stoneL, bx1 - bx0 - (rnd() < 0.5 ? 1 : 0), 1);
+              if (rnd() < 0.45) P(bx0, by0, SC.stoneL, 1, by1 - by0);
+              P(bx0, by1 - 1, SC.stoneD, bx1 - bx0, 1);
+              if (rnd() < 0.35) P(bx0 + 1 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 2)), by0 + 1 + Math.floor(rnd() * Math.max(1, by1 - by0 - 2)), SC.speck);
+              if (rnd() < 0.25) P(bx1 - 1, by0, SC.mortar);
+              if (rnd() < 0.12) {
+                let cx = bx0 + 2 + Math.floor(rnd() * Math.max(1, bx1 - bx0 - 4)); const cy = by0 + 1;
+                for (let k = 0; k < by1 - by0 - 1; k++) { P(cx, cy + k, SC.mortar); if (rnd() < 0.5) cx += rnd() < 0.5 ? 1 : -1; }
+              }
+              if (rnd() < 0.06) P(bx0 + 1, by0 + 1, SC.stoneH);
+            }
+          }
+          x += bwi;
+        }
+      }
+    };
+    const tuft = (x, y) => {
+      const n = 2 + Math.floor(rnd() * 3);
+      for (let i = 0; i < n; i++) {
+        const hgt = 2 + Math.floor(rnd() * 3), lean = rnd() < 0.5 ? -1 : 1;
+        for (let k = 0; k < hgt; k++) P(x + i * 2 - n + (k > hgt / 2 ? lean : 0), y - 1 - k, k > hgt - 2 ? SC.grass : SC.grassD);
+      }
+    };
+    const trim = (x0, x1, y) => {
+      for (let x = x0; x < x1; x += 1 + Math.floor(rnd() * 3)) {
+        const d = rnd() < 0.18 ? 3 + Math.floor(rnd() * 5) : Math.floor(rnd() * 3);
+        P(x, y, SC.stoneD, 2, d);
+        if (d > 3) P(x, y + d, SC.mortar, 1, 1);
+      }
+    };
+    const ivy = (x0, x1, y, hang) => {
+      for (let x = x0; x < x1; x++) {
+        if (rnd() < 0.45) P(x, y - 1 - Math.floor(rnd() * 2), rnd() > 0.5 ? SC.ivy : SC.ivyL);
+        if (hang && rnd() < 0.12) {
+          const n = 3 + Math.floor(rnd() * hang);
+          for (let k = 0; k < n; k++) P(x + (k % 3 === 2 ? 1 : 0), y + k, k % 2 ? SC.ivyL : SC.ivy);
+          P(x - 1, y + n - 1, SC.leaf);
+        }
+      }
+    };
+    const vine = (fx, fy, n) => {
+      let vx = fx;
+      for (let j = 0; j < n; j++) {
+        P(vx, fy + j, j % 3 ? SC.ivy : SC.ivyL);
+        if (rnd() < 0.3) P(vx + (rnd() < 0.5 ? -1 : 1), fy + j, SC.leaf);
+        if (rnd() < 0.15) vx += rnd() < 0.5 ? -1 : 1;
+      }
+    };
+
+    for (const s of solids) {
+      const x0 = Math.max(0, s.x), x1 = Math.min(L.w, s.x + s.w), y0 = Math.max(0, s.y), y1 = Math.min(L.h, s.y + s.h);
+      if (x1 <= x0 || y1 <= y0) continue;
+      const topOpen = !solidAt((x0 + x1) / 2, s.y - 1, s);
+      const leftOpen = s.x > 0 && !solidAt(s.x - 1, (y0 + y1) / 2, s);
+      const rightOpen = s.x + s.w < L.w && !solidAt(s.x + s.w, (y0 + y1) / 2, s);
+      const botOpen = s.y + s.h < L.h && !solidAt((x0 + x1) / 2, s.y + s.h, s);
+      if (s.mat === 'pitfloor') { P(x0, y0, '#140f18', x1 - x0, y1 - y0); continue; }
+      if (s.mat === 'tower') {
+        bricks(x0, y0, x1 - x0, y1 - y0, 10, 6);
+        for (const [open, fx, out] of [[leftOpen, x0, -1], [rightOpen, x1 - 1, 1]]) {
+          if (!open) continue;
+          P(fx, y0, SC.stoneL, 1, y1 - y0);                     // moonlit edge
+          P(fx - out, y0, SC.stone, 1, y1 - y0);
+          for (let y = y0 + 20; y < y1 - 6; y += 17 + Math.floor(rnd() * 12)) P(out < 0 ? fx - 1 : fx, y, SC.stoneT, 2, 5);   // stones sticking out
+        }
+        if (topOpen) { P(x0, y0, SC.stoneT, x1 - x0, 1); for (let x = x0; x < x1; x += 3) if (rnd() < 0.5) P(x, y0 - 1, SC.stoneL, 2, 1); }
+        if (botOpen) { P(x0, y1 - 1, SC.stoneD, x1 - x0, 1); trim(x0 + 1, x1 - 1, y1); }
+        continue;
+      }
+      if (s.mat === 'aqueduct') {
+        bricks(x0, y0, x1 - x0, y1 - y0, 14, 8);
+        for (let x = x0; x < x1; x++) {
+          const t = (x - x0) / (x1 - x0);
+          const d = Math.floor(Math.sin(t * Math.PI) * 6 + rnd() * 3);
+          P(x, y1 - 1, SC.stoneD, 1, 1);
+          if (d > 0 && x > x0 + 6 && x < x1 - 6) g.clearRect(x, y1 - d, 1, d);
+        }
+        trim(x0, x1, y1);
+        P(x0, y0, SC.stoneL, 1, y1 - y0); P(x1 - 1, y0, SC.stoneD, 1, y1 - y0);
+        continue;
+      }
+      const ground = s.mat === 'ground' || s.mat === 'rampart';
+      bricks(x0, y0, x1 - x0, y1 - y0, ground ? 12 : 10, ground ? 7 : 5);
+      if (topOpen) {
+        P(x0, s.y, SC.stoneT, x1 - x0, 1);
+        P(x0, s.y + 1, SC.stoneL, x1 - x0, 1);
+        for (let x = x0; x < x1; x++) { if (rnd() > 0.8) P(x, s.y + 2, SC.stoneL); if (rnd() > 0.93) P(x, s.y - 1, SC.stoneT, 1 + Math.floor(rnd() * 3), 1); }
+        for (let x = x0 + 3; x < x1 - 3; x += 9 + Math.floor(rnd() * 20)) if (rnd() < 0.6) tuft(x, s.y);
+        ivy(x0 + 2, x1 - 2, s.y, 0);
+      }
+      // the open ends of a slab crumble; walls of a ground block get a lit edge
+      for (const [open, ex, dir] of [[leftOpen, x0, 1], [rightOpen, x1 - 1, -1]]) {
+        if (!open) continue;
+        if (s.mat === 'ledge' || s.mat === 'beam' || s.mat === 'rampart') {
+          for (let y = s.y + 2; y < y1; y++) { const bite = Math.floor(rnd() * 3); for (let k = 0; k < bite; k++) g.clearRect(ex + dir * k, y, 1, 1); }
+          P(dir > 0 ? ex : ex - 2, s.y - 1, SC.stoneT, 3, Math.min(s.h, 6));
+        } else { P(ex, y0, SC.stoneL, 1, y1 - y0); }
+      }
+      if (botOpen && s.mat !== 'ground') { P(x0, y1 - 1, SC.stoneD, x1 - x0, 1); trim(x0 + 2, x1 - 2, y1); }
+      if (s.mat === 'ledge' || s.mat === 'beam' || s.mat === 'rampart') ivy(x0, x1, s.y, s.mat === 'ledge' ? 6 : 10);
+    }
+
+    // doorways carved into wall faces (enemies step out of the dark)
+    for (const d of Object.values(L.doors || {})) {
+      const dx = d.side < 0 ? d.wall - 14 : d.wall + 2, top = d.y - 24;
+      P(dx - 1, top - 1, SC.stoneT, 14, 1);
+      for (let y = 0; y < 24; y++) { const inset = y < 5 ? [5, 3, 2, 1, 0][y] : 0; P(dx + inset, top + y, '#0b080e', 12 - inset * 2, 1); }
+      P(dx - 1, top, SC.stoneL, 1, 24); P(dx + 12, top, SC.stoneD, 1, 24);
+    }
+    // arrow-slit windows
+    for (const wdw of L.decor.windows || []) { P(wdw.x, wdw.y, '#0e0a12', 3, 10); P(wdw.x, wdw.y - 1, SC.stoneT, 3, 1); }
+    // spikes
+    for (const sp of world.spikes) {
+      P(sp.x, sp.y + sp.h - 2, '#3a1018', sp.w, 2);
+      for (let x = sp.x + 1; x < sp.x + sp.w - 3; x += 5) {
+        for (let k = 0; k < sp.h; k++) { const half = Math.floor((k / sp.h) * 2.5); P(x + 2 - half, sp.y + k, k < 2 ? '#b0303c' : k < 4 ? SC.ironL : SC.iron, half * 2 + 1, 1); }
+      }
+    }
+    // rubble along walkable tops
+    for (const s of solids) {
+      if (s.mat !== 'ground' && s.mat !== 'rampart') continue;
+      for (let i = 0; i < s.w / 34; i++) {
+        const rx = s.x + 6 + Math.floor(rnd() * Math.max(1, s.w - 12));
+        if (world.spikes.some((sp) => rx > sp.x - 8 && rx < sp.x + sp.w + 8)) continue;
+        const rw = 2 + Math.floor(rnd() * 4), rh = 1 + Math.floor(rnd() * 2);
+        P(rx, s.y - rh, SC.stone, rw, rh); P(rx, s.y - rh, SC.stoneL, rw, 1);
+      }
+    }
+    // statues: a hooded figure leaning on a spear
+    for (const st of L.decor.statues || []) {
+      const x = st.x - 7, y = st.y;
+      P(x + 1, y - 4, SC.stoneD, 12, 4); P(x + 2, y - 26, SC.stone, 10, 22);
+      P(x + 3, y - 32, SC.stone, 7, 7); P(x + 4, y - 33, SC.stone, 5, 1); P(x + 5, y - 30, '#0e0a12', 3, 3);
+      P(x + 2, y - 26, SC.stoneL, 1, 22); P(x + 3, y - 32, SC.stoneL, 1, 6);
+      P(x + 11, y - 40, SC.iron, 1, 38); P(x + 10, y - 43, SC.ironL, 3, 3);
+      P(x + 3, y - 18, SC.stoneD, 8, 1); P(x + 4, y - 10, SC.stoneD, 7, 1);
+    }
+    for (const b of L.decor.braziers || []) { P(b.x - 5, b.y - 6, SC.ironD, 10, 3); P(b.x - 4, b.y - 3, SC.ironD, 1, 3); P(b.x + 3, b.y - 3, SC.ironD, 1, 3); P(b.x - 5, b.y - 6, SC.iron, 10, 1); }
+    // banners: torn deep red cloth with a star emblem
+    for (const b of L.decor.banners || []) {
+      const x = b.x - 7;
+      P(x - 1, b.y, SC.ironD, 16, 2);
+      for (let y = 0; y < b.h; y++) {
+        const tear = y > b.h - 6 ? [0, 2, 4, 6, 8, 10, 12].filter(() => rnd() < (y - (b.h - 6)) / 6) : [];
+        for (let xx = 0; xx < 14; xx++) {
+          if (tear.includes(xx)) continue;
+          P(x + xx, b.y + 2 + y, xx === 0 ? SC.bannerL : xx === 13 ? SC.bannerD : (xx + y) % 9 === 0 ? SC.bannerD : SC.banner);
+        }
+      }
+      const ex = x + 7, ey = b.y + 16;
+      P(ex, ey - 5, SC.emblem, 1, 11); P(ex - 5, ey, SC.emblem, 11, 1);
+      P(ex - 2, ey - 2, SC.emblem, 5, 5); P(ex - 1, ey - 1, SC.banner, 3, 3); P(ex, ey, SC.emblem);
+    }
+    // grime / ambient occlusion: floors darken with depth, walls toward their feet, everything under an overhang
+    for (const s of solids) {
+      if (s.mat === 'ground') tint(g, s.x, s.y + 4, s.w, s.h - 4, '#0a0610', (x, y) => Math.min(0.6, (y - s.y) / 40));
+      if (s.mat === 'tower') { const top = s.y + s.h - 90; tint(g, s.x, top, s.w, 90, '#0a0610', (x, y) => Math.max(0, (y - top) / 90) * 0.45); }
+      if (s.mat === 'ledge' || s.mat === 'beam' || s.mat === 'rampart' || s.mat === 'ground') {
+        tint(g, s.x - 2, s.y + s.h, s.w + 4, 14, '#0a0610', (x, y) => 0.5 * (1 - (y - s.y - s.h) / 14));
+      }
+    }
+    // ivy creeping down open wall faces
+    for (const s of solids) {
+      if (s.mat !== 'tower') continue;
+      const n = Math.floor(Math.min(L.h, s.y + s.h) - Math.max(0, s.y)) / 60;
+      for (let k = 0; k < n; k++) {
+        const left = rnd() < 0.5;
+        if (left && !(s.x > 0 && !solidAt(s.x - 1, s.y + s.h / 2, s))) continue;
+        if (!left && !(s.x + s.w < L.w && !solidAt(s.x + s.w, s.y + s.h / 2, s))) continue;
+        const fx = left ? s.x + 1 + Math.floor(rnd() * 6) : s.x + s.w - 2 - Math.floor(rnd() * 6);
+        vine(fx, Math.max(0, s.y) + Math.floor(rnd() * Math.max(1, Math.min(L.h, s.y + s.h) - Math.max(0, s.y) - 30)), 10 + Math.floor(rnd() * 26));
+      }
+    }
+    this.level = c;
+
+    // foreground foliage clusters (world space, drawn over entities)
+    const f = canvas(L.w, L.h), fg = f.getContext('2d');
+    const frnd = seeded(31);
+    for (const cl of L.decor.foliage || []) {
+      for (let i = 0; i < cl.n; i++) {
+        const a = frnd() * Math.PI * 2, d = Math.sqrt(frnd()) * cl.r;
+        const x = Math.round(cl.x + Math.cos(a) * d), y = Math.round(cl.y + Math.sin(a) * d * 0.8);
+        fg.fillStyle = frnd() > 0.82 ? '#1e1826' : SC.fg;
+        fg.fillRect(x, y, 3, 2); fg.fillRect(x + 1, y - 1, 1, 1);
+      }
+    }
+    this.fg = f;
   }
 
   // ---------------- per frame ----------------
-  drawBack(g, world, t, cam, RS = 1) {
-    if (!this.built) this.build(world);
-    const hero = world.hero.body;
-    const px = (hero.x - W / 2), py = (hero.y - H / 2);
+  drawBack(g, world, t, cam, RS) {
+    if (this.levelId !== world.level.id + ':' + world.levelSerial) this.build(world);
+    const L = world.level;
     g.setTransform(RS, 0, 0, RS, 0, 0);
-    g.fillStyle = '#16101d'; g.fillRect(0, 0, W, H);
-    // the backdrop drifts a few pixels against the hero for depth
-    if (this.backdrop.complete) g.drawImage(this.backdrop, Math.round(-10 - px * 0.035), Math.round(-6 - py * 0.03));
-    // a slow fog band drifting through the lower backdrop
-    const fa = (t * 6) % (W * 2);
-    g.globalAlpha = 0.55;
-    g.drawImage(this.fogA, Math.round(-fa), 172); g.drawImage(this.fogA, Math.round(W * 2 - fa), 172);
+    g.fillStyle = '#16101d'; g.fillRect(0, 0, VW, VH);
+    // the painted backdrop scrolls a quarter as fast as the camera (it's far away)
+    const rangeX = Math.max(1, L.w - VW), rangeY = Math.max(1, L.h - VH);
+    const BH = 200;   // the painting's own foreground floor is cropped away
+    const travelX = BACKDROP_W - VW, travelY = BH - VH;
+    const fx = Math.min(1, cam.x / rangeX), fy = Math.min(1, cam.y / rangeY);
+    const bx = -Math.round(travelX * fx), by = -Math.round(Math.max(0, travelY) * fy) + Math.round((1 - fy) * 6);
+    if (this.backdrop.complete) g.drawImage(this.backdrop, 0, 0, BACKDROP_W, BH, bx, by, BACKDROP_W, BH);
+    g.fillStyle = '#1a1422'; g.fillRect(0, by + BH, VW, VH);
+    // a thin veil of night air between the painting and the playfield, for depth
+    g.fillStyle = 'rgba(22,14,32,0.28)'; g.fillRect(0, 0, VW, VH);
+    // drifting fog band, a little lower the further down the keep you are
+    const fa = (t * 6) % (VW * 2), fyb = Math.round(112 + fy * 30);
+    g.globalAlpha = 0.5;
+    g.drawImage(this.fogA, Math.round(-fa), fyb); g.drawImage(this.fogA, Math.round(VW * 2 - fa), fyb);
     g.globalAlpha = 1;
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
-    g.drawImage(this.arena, 0, 0);
-    this.drawAnimatedDecor(g, world, t);
+    // only the visible part of the level canvas
+    const sx = Math.max(0, Math.floor(cam.x) - 2), sy = Math.max(0, Math.floor(cam.y) - 2);
+    const sw = Math.min(L.w - sx, VW + 6), sh = Math.min(L.h - sy, VH + 6);
+    g.drawImage(this.level, sx, sy, sw, sh, sx, sy, sw, sh);
+    this.drawAnimatedDecor(g, world, t, cam);
   }
 
-  drawAnimatedDecor(g, world, t) {
+  drawAnimatedDecor(g, world, t, cam) {
     const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
-    const dec = world.arena.decor;
-    // hanging chains and lanterns sway a little
+    const L = world.level, dec = L.decor;
+    const vis = (x, y, m = 40) => x > cam.x - m && x < cam.x + VW + m && y > cam.y - m - 60 && y < cam.y + VH + m;
     const sway = (x, top, len, phase) => {
       let px = x, py = top;
       for (let k = 0; k < len; k += 2) {
@@ -352,67 +342,146 @@ export class Scene {
       }
       return { x: px, y: py };
     };
-    dec.hangingChains.forEach((c, i) => sway(c.x, c.top, c.len, i));
-    this.lanternPos = dec.lanterns.map((l, i) => {
+    (dec.hangingChains || []).forEach((c, i) => { if (vis(c.x, c.top)) sway(c.x, c.top, c.len, i); });
+    this.lanternPos = [];
+    (dec.lanterns || []).forEach((l, i) => {
+      if (!vis(l.x, l.top + l.len)) return;
       const end = sway(l.x, l.top, l.len, i * 1.7 + 0.5);
       const x = Math.round(end.x), y = Math.round(end.y);
       P(x - 3, y + 1, SC.ironD, 7, 1); P(x - 2, y + 2, SC.ironD, 5, 7); P(x - 3, y + 9, SC.ironD, 7, 1);
       const flick = 0.85 + 0.15 * Math.sin(t * 13 + i) * Math.sin(t * 7.3 + i * 2);
-      P(x - 1, y + 3, flick > 0.92 ? '#fff0c8' : SC.warm, 3, 5);
-      P(x, y + 4, '#fff6dc', 1, 2);
-      return { x, y: y + 5, flick };
+      P(x - 1, y + 3, flick > 0.92 ? '#fff0c8' : SC.warm, 3, 5); P(x, y + 4, '#fff6dc', 1, 2);
+      this.lanternPos.push({ x, y: y + 5, flick });
     });
-    // brazier flame
-    const b = dec.brazier;
-    for (let i = 0; i < 7; i++) {
-      const fx = b.x - 3 + i, h = 3 + Math.round(3 * Math.abs(Math.sin(t * 9 + i * 1.7)) + (i === 3 ? 3 : 0));
-      for (let k = 0; k < h; k++) P(fx, b.y - 7 - k, k > h - 2 ? '#ffe9b0' : k > h / 2 ? SC.warm : SC.warmD);
+    for (const b of dec.braziers || []) {
+      if (!vis(b.x, b.y)) continue;
+      for (let i = 0; i < 7; i++) {
+        const fx = b.x - 3 + i, h = 3 + Math.round(3 * Math.abs(Math.sin(t * 9 + i * 1.7)) + (i === 3 ? 3 : 0));
+        for (let k = 0; k < h; k++) P(fx, b.y - 7 - k, k > h - 2 ? '#ffe9b0' : k > h / 2 ? SC.warm : SC.warmD);
+      }
     }
-    // ring support chains (visual): from beam / aqueduct down to each ring
-    for (const r of world.rings) {
-      for (let y = r.hangFrom; y < r.y - r.r; y += 2) P(r.x, y, (y / 2) % 2 ? SC.iron : SC.ironD);
+    // ring support chains
+    for (const r of world.rings) if (vis(r.x, r.y)) for (let y = r.hangFrom; y < r.y - r.r; y += 2) P(r.x, y, (y / 2) % 2 ? SC.iron : SC.ironD);
+    // cracked stone (breakable): rough blocks with a lit jagged crack running through
+    for (const b of world.breakables) {
+      if (b.broken || !vis(b.x, b.y)) continue;
+      if (!b.art) b.art = this.crackedArt(b);
+      g.drawImage(b.art, b.x, b.y);
+      if (b.shake > 0) P(b.x, b.y, 'rgba(255,240,230,0.25)', b.w, b.h);
+    }
+    // portcullis gates: iron bars sliding up into the stone above
+    for (const gt of world.gates) {
+      if (!vis(gt.x, gt.y)) continue;
+      const down = Math.round(gt.h * gt.anim);
+      if (down <= 0) continue;
+      const y1 = gt.y + down;
+      for (let x = gt.x + 1; x < gt.x + gt.w - 1; x += 3) {
+        P(x, gt.y, SC.ironDD, 2, down); P(x, gt.y, SC.iron, 1, down);
+        for (let k = 0; k < 3; k++) P(x, y1 - 1 - k, k === 0 ? SC.ironL : SC.iron, 2, 1);   // spiked feet
+      }
+      for (let y = y1 - 10; y > gt.y; y -= 14) { P(gt.x, y, SC.ironD, gt.w, 2); P(gt.x, y, SC.ironL, gt.w, 1); }
+    }
+    // shrines: a stone bowl; lit ones burn pale
+    for (const s of world.shrines) {
+      if (!vis(s.x, s.y)) continue;
+      P(s.x - 7, s.y - 4, SC.stoneD, 14, 4); P(s.x - 6, s.y - 8, SC.stone, 12, 4); P(s.x - 6, s.y - 8, SC.stoneT, 12, 1);
+      P(s.x - 2, s.y - 4, SC.stoneL, 4, 4);
+      if (s.lit) {
+        for (let i = 0; i < 6; i++) {
+          const fx = s.x - 3 + i, h = 3 + Math.round(3 * Math.abs(Math.sin(t * 8 + i * 1.9)) + (i === 2 || i === 3 ? 3 : 0) + (s.glow || 0) * 6);
+          for (let k = 0; k < h; k++) P(fx, s.y - 9 - k, k > h - 2 ? '#ffffff' : k > h / 2 ? '#d6ccff' : '#8c7cd8');
+        }
+      } else { P(s.x - 3, s.y - 9, '#3a2f45', 6, 1); }
+    }
+    // relics: a bobbing iron emblem, only once its area is cleared
+    for (const r of world.relics) {
+      if (r.taken || !world.relicVisible(r) || !vis(r.x, r.y)) continue;
+      const y = Math.round(r.y + Math.sin((r.t || 0) * 3) * 2);
+      this.drawRelic(P, r.kind, Math.round(r.x), y, t);
     }
     // doorway warnings: red eyes in the dark
-    for (const key of Object.keys(world.arena.doors)) {
+    for (const [key, d] of Object.entries(L.doors || {})) {
       const k = world.doorFx[key] || 0;
       if (k <= 0) continue;
-      const d = world.arena.doors[key];
-      const dx = d.side < 0 ? WALL_L - 14 : WALL_R + 2;
-      const on = Math.floor(t * 10) % 3 !== 0;
-      if (on) { P(dx + 4, d.y - 13, '#ff4a40'); P(dx + 7, d.y - 13, '#ff4a40'); }
+      const dx = d.side < 0 ? d.wall - 14 : d.wall + 2;
+      if (Math.floor(t * 10) % 3 !== 0) { P(dx + 4, d.y - 13, '#ff4a40'); P(dx + 7, d.y - 13, '#ff4a40'); }
     }
   }
 
-  drawFront(g, world, t, cam, RS = 1) {
-    // embers from the brazier and drifting motes in the moonlight
+  crackedArt(b) {
+    const c = canvas(b.w, b.h), g = c.getContext('2d');
+    const rnd = seeded(b.x * 7 + b.y);
+    const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    P(0, 0, SC.mortar, b.w, b.h);
+    for (let y = 0; y < b.h; y += 7) for (let x = (y / 7) % 2 ? -4 : 0; x < b.w; x += 9) {
+      P(Math.max(0, x), y, rnd() < 0.5 ? SC.stone : SC.speck, Math.min(8, b.w - Math.max(0, x)), 6);
+      P(Math.max(0, x), y, SC.stoneL, Math.min(8, b.w - Math.max(0, x)), 1);
+    }
+    // a big jagged crack with pale dust in it: reads as "this will give"
+    let x = Math.floor(b.w / 2);
+    for (let y = 2; y < b.h - 2; y++) {
+      x += rnd() < 0.33 ? -1 : rnd() < 0.5 ? 1 : 0; x = Math.max(2, Math.min(b.w - 3, x));
+      P(x, y, '#050307'); P(x + 1, y, '#8e7a8c');
+      if (rnd() < 0.12) { const dir = rnd() < 0.5 ? -1 : 1; for (let k = 1; k < 4; k++) P(x + dir * k, y + k, '#050307'); }
+    }
+    return c;
+  }
+
+  drawRelic(P, kind, x, y, t) {
+    const glint = Math.floor(t * 4) % 6 === 0;
+    P(x - 5, y - 5, '#120c16', 11, 11);
+    if (kind === 'heart') {
+      const rows = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
+      rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') P(x - 3 + i, y - 3 + j, j < 2 && i < 3 ? '#ff7a7a' : '#c43a4a'); }));
+    } else if (kind === 'grip') {
+      // an iron gauntlet closing on a link
+      P(x - 3, y - 3, SC.iron, 6, 6); P(x - 3, y - 3, SC.ironL, 6, 1); P(x - 4, y - 1, SC.iron, 1, 3); P(x + 3, y - 4, SC.ironL, 1, 4);
+      P(x - 1, y + 3, '#d8c8ff', 3, 2);
+    } else {
+      // three long links
+      for (let i = 0; i < 3; i++) { P(x - 4 + i * 3, y - 4 + i * 3, SC.ironL, 3, 2); P(x - 3 + i * 3, y - 3 + i * 3, SC.ironD, 1, 1); }
+    }
+    if (glint) P(x + 3, y - 4, '#ffffff');
+  }
+
+  drawFront(g, world, t, cam, RS) {
+    // motes drifting in the moonlight (screen space, parallax-free)
+    g.setTransform(RS, 0, 0, RS, 0, 0);
     if (!this.motes) {
       const r = seeded(77);
-      this.motes = Array.from({ length: 24 }, () => ({ x: r() * W, y: r() * H, s: 2 + r() * 6, p: r() * 10 }));
+      this.motes = Array.from({ length: 22 }, () => ({ x: r() * VW, y: r() * VH, s: 2 + r() * 6, p: r() * 10 }));
     }
+    g.fillStyle = 'rgba(200,190,230,0.35)';
     for (const m of this.motes) {
-      const x = (m.x + t * m.s) % W, y = (m.y + Math.sin(t * 0.7 + m.p) * 6 - t * m.s * 0.3 + H * 4) % H;
-      g.fillStyle = 'rgba(200,190,230,0.35)'; g.fillRect(Math.round(x), Math.round(y), 1, 1);
+      const x = ((m.x + t * m.s - cam.x * 0.3) % VW + VW) % VW, y = ((m.y + Math.sin(t * 0.7 + m.p) * 6 - t * m.s * 0.3 - cam.y * 0.3) % VH + VH * 4) % VH;
+      g.fillRect(Math.round(x), Math.round(y), 1, 1);
     }
-    const b = world.arena.decor.brazier;
-    for (let i = 0; i < 4; i++) {
-      const ph = (t * 0.6 + i * 0.27) % 1;
-      g.fillStyle = ph < 0.6 ? SC.warm : SC.warmD;
-      g.fillRect(Math.round(b.x - 2 + Math.sin(t * 3 + i) * 4), Math.round(b.y - 12 - ph * 40), 1, 1);
+    g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    const L = world.level;
+    const vis = (x, y, m = 60) => x > cam.x - m && x < cam.x + VW + m && y > cam.y - m && y < cam.y + VH + m;
+    for (const b of L.decor.braziers || []) {
+      if (!vis(b.x, b.y)) continue;
+      for (let i = 0; i < 4; i++) {
+        const ph = (t * 0.6 + i * 0.27) % 1;
+        g.fillStyle = ph < 0.6 ? SC.warm : SC.warmD;
+        g.fillRect(Math.round(b.x - 2 + Math.sin(t * 3 + i) * 4), Math.round(b.y - 12 - ph * 40), 1, 1);
+      }
     }
     // lights (additive)
     g.globalCompositeOperation = 'lighter';
-    for (const l of this.lanternPos || []) g.drawImage(this.glowWarm, l.x - 42, l.y - 42), g.globalAlpha = l.flick, g.drawImage(this.glowSmall, l.x - 18, l.y - 18), g.globalAlpha = 1;
-    const bf = 0.8 + 0.2 * Math.sin(t * 11) * Math.sin(t * 6.1);
-    g.globalAlpha = bf; g.drawImage(this.glowWarm, b.x - 42, b.y - 52); g.globalAlpha = 1;
-    for (const key of Object.keys(world.arena.doors)) {
+    for (const l of this.lanternPos || []) { g.drawImage(this.glowWarm, l.x - 42, l.y - 42); g.globalAlpha = l.flick; g.drawImage(this.glowSmall, l.x - 18, l.y - 18); g.globalAlpha = 1; }
+    for (const b of L.decor.braziers || []) { if (!vis(b.x, b.y)) continue; g.globalAlpha = 0.8 + 0.2 * Math.sin(t * 11) * Math.sin(t * 6.1); g.drawImage(this.glowWarm, b.x - 42, b.y - 52); g.globalAlpha = 1; }
+    for (const s of world.shrines) { if (!s.lit || !vis(s.x, s.y)) continue; g.globalAlpha = 0.7 + 0.3 * Math.sin(t * 5) + (s.glow || 0); g.drawImage(this.glowCool, s.x - 26, s.y - 38); g.globalAlpha = 1; }
+    for (const r of world.relics) { if (r.taken || !world.relicVisible(r) || !vis(r.x, r.y)) continue; g.globalAlpha = 0.6 + 0.3 * Math.sin(t * 4); g.drawImage(this.glowCool, r.x - 26, r.y - 26); g.globalAlpha = 1; }
+    for (const [key, d] of Object.entries(L.doors || {})) {
       const k = world.doorFx[key] || 0;
       if (k <= 0) continue;
-      const d = world.arena.doors[key];
-      const dx = d.side < 0 ? WALL_L - 8 : WALL_R + 8;
+      const dx = d.side < 0 ? d.wall - 8 : d.wall + 8;
       g.globalAlpha = Math.min(1, k * 2); g.drawImage(this.glowRed, dx - 16, d.y - 28); g.globalAlpha = 1;
     }
     g.globalCompositeOperation = 'source-over';
-    g.setTransform(RS, 0, 0, RS, 0, 0);
-    g.drawImage(this.fg, 0, 0);
+    const sx = Math.max(0, Math.floor(cam.x) - 2), sy = Math.max(0, Math.floor(cam.y) - 2);
+    const sw = Math.min(L.w - sx, VW + 6), sh = Math.min(L.h - sy, VH + 6);
+    if (sw > 0 && sh > 0) g.drawImage(this.fg, sx, sy, sw, sh, sx, sy, sw, sh);
   }
 }

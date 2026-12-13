@@ -16,13 +16,17 @@ import { Body } from '../physics/body.js';
 import { CFG } from './config.js';
 import { approach, sign, rand, norm, clamp } from '../core/math.js';
 import { sfx } from '../core/audio.js';
-import { PIT, GROUND_Y } from './arena.js';
+import { raycast } from '../physics/collide.js';
 
+// Sizes are set against the Keeper (10x20 body, about 30 px tall drawn):
+// a grunt is a hunched ghoul nearly his height, a brute stands taller and
+// twice as wide, a flyer is small and light.
 const TYPES = {
-  grunt: { w: 10, h: 14, mass: 1, hp: 30, colors: ['#86697a', '#5e4554', '#c43a3a'] },
-  brute: { w: 22, h: 26, mass: 7, hp: 160, colors: ['#6d6670', '#3f3a42', '#c43a3a'] },
-  flyer: { w: 12, h: 9, mass: 0.6, hp: 20, colors: ['#4a3a4f', '#2a2030', '#e05a4a'] },
+  grunt: { w: 12, h: 20, mass: 1, hp: 30, colors: ['#6e5a72', '#3b2e40', '#c43a3a', '#b8a8b0'] },
+  brute: { w: 24, h: 32, mass: 7, hp: 160, colors: ['#8a828f', '#4a4350', '#c43a3a', '#2e2834'] },
+  flyer: { w: 14, h: 10, mass: 0.6, hp: 20, colors: ['#5e4b66', '#2a2030', '#e05a4a', '#c9b4c2'] },
 };
+const ATTACK_STATES = ['windup', 'lunge', 'smashWindup', 'telegraph'];
 
 let NEXT_ID = 0;
 
@@ -63,6 +67,64 @@ export class Enemy {
     this.turnTimer = 0;
     this.lastDodgeRoll = -1;
     this.downSide = 1;
+    // awareness: enemies placed in the keep start on patrol and must notice you
+    this.alerted = true;
+    this.alertT = 0;
+    this.patrol = null;
+    this.patrolWait = 0;
+    this.encounter = null;
+    this.interrupted = 0;
+  }
+
+  // ---- awareness ----
+  notice(delay = 0.45) {
+    if (this.alerted) return;
+    this.alerted = true;
+    this.alertT = delay;
+    this.alertMark = 0.8;
+    this.state = 'alert';
+    this.facing = sign(this.hero.body.x - this.body.x) || this.facing;
+    sfx.alert();
+    // the shout carries: nearby allies in the same area notice a beat later
+    for (const o of this.world.enemies) {
+      if (o === this || o.alerted || o.dead || o.encounter !== this.encounter) continue;
+      if (Math.hypot(o.body.x - this.body.x, o.body.y - this.body.y) < 140) { o.alerted = true; o.alertT = delay + rand(0.15, 0.4); o.alertMark = 0.8; o.state = 'alert'; }
+    }
+  }
+  canSee() {
+    const b = this.body, h = this.hero.body, w = this.world;
+    if (this.hero.dead) return false;
+    const a = this.encounter ? this.encounter.area : null;
+    if (a && !(h.x > a.x - 24 && h.x < a.x + a.w + 24 && h.y > a.y - 40 && h.y < a.y + a.h + 24)) return false;
+    const dx = h.x - b.x, dy = h.y - b.y, d = Math.hypot(dx, dy);
+    const range = this.type === 'flyer' ? 170 : 150;
+    if (d > range) return false;
+    const inFront = sign(dx) === this.facing || d < 46;
+    if (!inFront && this.type !== 'flyer') return false;
+    return !raycast(b.x, b.y - b.hh * 0.6, h.x, h.y - 6, w.staticSolids);
+  }
+
+  heroInArea(pad = 40) {
+    const a = this.encounter ? this.encounter.area : null, h = this.hero.body;
+    return !a || (h.x > a.x - pad && h.x < a.x + a.w + pad && h.y > a.y - pad && h.y < a.y + a.h + pad);
+  }
+
+  // Hit or hooked mid-attack: the attack breaks, it staggers back. Readable and rewarding.
+  interrupt() {
+    if (!ATTACK_STATES.includes(this.state) || this.interrupted > 0) return false;
+    const w = this.world, b = this.body;
+    this.interrupted = 0.6;
+    this.stun = Math.max(this.stun, this.type === 'brute' ? 1.0 : 0.7);
+    this.attackActive = false;
+    w.releaseToken(this);
+    this.state = this.type === 'flyer' ? 'hover' : 'idle';
+    b.vx = -this.facing * (this.type === 'brute' ? 60 : 130); if (this.type !== 'flyer') b.vy = Math.min(b.vy, -120);
+    w.particles.ring(b.x, b.y - b.hh); w.particles.sparks(b.x, b.y - b.hh, 0, -1, 8, 150);
+    w.hitstop.add(0.05);
+    w.camera.kick(-this.facing, 0, 1.5);
+    sfx.interrupt();
+    w.flashSmall && w.flashSmall('interrupted', b.x, b.y - b.hh - 10);
+    return true;
   }
 
   get hero() { return this.world.hero; }
@@ -99,7 +161,16 @@ export class Enemy {
     this.flash = Math.max(0, this.flash - dt);
     this.fade = Math.max(0, (this.fade || 0) - dt);
     this.cd = Math.max(0, this.cd - dt);
+    this.interrupted = Math.max(0, this.interrupted - dt);
+    this.alertMark = Math.max(0, (this.alertMark || 0) - dt);
     this.attackActive = false;
+    if (!this.alerted && (this.hooked > 0 || this.flung || this.stun > 0 || this.hp < this.maxHp)) this.notice(0.1);
+    if (!this.alerted && this.canSee()) this.notice();
+    // you left their area: after a while they lose interest and go back to patrolling
+    if (this.alerted && this.patrol && !this.heroInArea()) { this.lostT = (this.lostT || 0) + dt; if (this.lostT > 3 && b.onGround !== false) { this.alerted = false; this.state = 'patrol'; this.lostT = 0; w.releaseToken(this); } }
+    else this.lostT = 0;
+    // hooked while winding up: the attack breaks
+    if (this.hooked > 0 && ATTACK_STATES.includes(this.state) && this.type !== 'brute') this.interrupt();
 
     if (this.flung && b.speed() < 70 && (b.onGround || this.type === 'flyer')) this.flung = false;
 
@@ -124,6 +195,7 @@ export class Enemy {
       else { this.state = 'hover'; this.cd = Math.max(this.cd, 0.8); }
     }
 
+    if (this.state === 'patrol' || this.state === 'alert') { this.updateCalm(dt); if (b.vy > 1000) b.vy = 1000; return; }
     if (this.type === 'flyer') this.updateFlyer(dt);
     else {
       b.vy += CFG.gravity * dt;
@@ -155,26 +227,76 @@ export class Enemy {
     }
   }
 
-  // ---------------- shared helpers ----------------
-  pitAhead() {
-    const b = this.body;
-    const ahead = b.x + this.dir * (b.hw + 8);
-    return b.y + b.hh >= GROUND_Y - 2 && ahead > PIT.x && ahead < PIT.x + PIT.w && !(b.x > PIT.x && b.x < PIT.x + PIT.w);
+  // ---------------- calm: patrol and the moment of noticing ----------------
+  updateCalm(dt) {
+    const b = this.body, w = this.world;
+    if (this.type !== 'flyer') b.vy += CFG.gravity * dt;
+    if (this.state === 'alert') {
+      // stop, turn to face you, a little start; then go
+      this.facing = sign(this.hero.body.x - b.x) || this.facing;
+      if (this.type === 'flyer') { b.vx = approach(b.vx, 0, 400 * dt); b.vy = approach(b.vy, -30, 400 * dt); }
+      else if (b.onGround) { b.vx = approach(b.vx, 0, 900 * dt); if (this.alertT > 0.3 && this.type === 'grunt' && Math.random() < dt * 4) b.vy = -90; }
+      this.alertT -= dt;
+      if (this.alertT <= 0) { this.state = this.type === 'flyer' ? 'hover' : this.type === 'brute' ? 'walk' : 'approach'; this.cd = Math.max(this.cd, rand(0.2, 0.6)); }
+      return;
+    }
+    // patrol between two points, pausing to look around at each end
+    const [x0, x1] = this.patrol || [b.x - 20, b.x + 20];
+    if (this.patrolWait > 0) {
+      this.patrolWait -= dt;
+      if (this.type === 'flyer') { b.vx = approach(b.vx, 0, 200 * dt); b.vy = approach(b.vy, Math.sin(this.t * 2) * 10, 200 * dt); }
+      else if (b.onGround) b.vx = approach(b.vx, 0, 600 * dt);
+      return;
+    }
+    const tx = this.facing > 0 ? x1 : x0;
+    const sp = this.type === 'brute' ? 22 : this.type === 'flyer' ? 40 : this.speed * 0.45;
+    if (this.type === 'flyer') {
+      const ty = (this.home ? this.home.y : b.y) + Math.sin(this.t * 1.6) * 6;
+      b.vx = approach(b.vx, this.facing * sp, 200 * dt); b.vy = approach(b.vy, (ty - b.y) * 2, 300 * dt);
+    } else if (b.onGround) {
+      this.dir = this.facing;
+      b.vx = approach(b.vx, this.facing * sp, 400 * dt);
+      if (this.gapAhead(this.facing)) { b.vx = 0; this.facing = -this.facing; this.patrolWait = rand(0.8, 1.6); return; }
+    }
+    if ((this.facing > 0 && b.x >= x1) || (this.facing < 0 && b.x <= x0)) { this.facing = -this.facing; this.patrolWait = rand(0.9, 1.8); }
   }
 
-  // Standing at the spike pit's edge and drifting toward it without a jump
-  // underway (shuffling, being jostled): stop at the lip. A charging brute
-  // ignores this on purpose: baiting it into the pit is a tactic.
+  // ---------------- shared helpers ----------------
+  // What's under the floor just ahead? null = solid floor; otherwise the drop
+  // depth, whether spikes wait below, and where the floor resumes (if close).
+  gapAhead(dir) {
+    const b = this.body, w = this.world, feet = b.y + b.hh;
+    const x = b.x + dir * (b.hw + 5);
+    if (w.solidAt(x, feet + 2)) return null;
+    let drop = 999;
+    for (let d = 6; d < 220; d += 6) if (w.solidAt(x, feet + d)) { drop = d; break; }
+    const spikes = w.spikes.some((s) => x > s.x - 6 && x < s.x + s.w + 6 && s.y > feet - 4 && s.y < feet + 230);
+    let landX = null;
+    for (let k = 6; k <= 84; k += 4) {
+      const xx = x + dir * k;
+      if (w.solidAt(xx, feet + 2) && !w.solidAt(xx, feet - 6)) { landX = xx; break; }
+    }
+    return { drop, spikes, landX };
+  }
+  pitAhead() {
+    if (!this.dir) return false;
+    const g = this.gapAhead(this.dir);
+    return !!(g && g.landX !== null && (g.spikes || g.drop > 40));
+  }
+
+  // At a ledge with no jump underway: stop at the lip, unless you're below
+  // and the drop is safe (then they come down after you). A charging brute
+  // ignores this on purpose: baiting it into spikes is a tactic.
   pitGuard() {
     const b = this.body;
-    if (!b.onGround || this.state === 'charge' || b.vy < 0) return;
-    const nextL = b.x - b.hw + b.vx / 60, nextR = b.x + b.hw + b.vx / 60;
-    const overL = b.vx < 0 && nextL < PIT.x + PIT.w && b.x - b.hw >= PIT.x + PIT.w - 1;
-    const overR = b.vx > 0 && nextR > PIT.x && b.x + b.hw <= PIT.x + 1;
-    if ((overL || overR) && b.y + b.hh >= GROUND_Y - 2) {
-      // keep the momentum only if this is a real pit jump about to happen
-      if (!(this.dir && this.pitAhead() && Math.abs(b.vx) > 100)) b.vx = 0;
-    }
+    if (!b.onGround || this.state === 'charge' || b.vy < 0 || Math.abs(b.vx) < 1) return;
+    const dir = sign(b.vx);
+    const g = this.gapAhead(dir);
+    if (!g) return;
+    const heroBelow = this.hero.body.y > b.y + 24;
+    if (!g.spikes && g.drop <= 170 && heroBelow) return;
+    if (this.dir === dir && g.landX !== null && Math.abs(b.vx) > 100) return;
+    b.vx = 0;
   }
 
   // Walk toward x, jumping the pit and climbing toward the hero's platform.
@@ -185,7 +307,7 @@ export class Enemy {
     if (b.onGround) b.vx = approach(b.vx, this.dir * speed, 600 * dt);
     // in the air: only steer to speed up, never brake (so pit jumps carry)
     else if (this.dir && sign(b.vx) !== -this.dir && Math.abs(b.vx) < speed) b.vx = approach(b.vx, this.dir * speed, 200 * dt);
-    if (b.onGround && this.dir && this.pitAhead()) { b.vy = -340; b.vx = this.dir * 135; }
+    if (b.onGround && this.dir && this.pitAhead()) { const g = this.gapAhead(this.dir); const far = Math.abs(g.landX - b.x); b.vy = -340; b.vx = this.dir * Math.max(135, far * 1.9); }
     // hop over a crate in the way
     if (b.onGround && this.dir && this.type !== 'brute') {
       for (const c of this.world.crates) {
@@ -219,7 +341,7 @@ export class Enemy {
     for (const o of this.world.enemies) {
       if (o === this || o.dead || o.type === 'flyer') continue;
       const dx = b.x - o.body.x;
-      if (Math.abs(dx) < 14 && Math.abs(b.y - o.body.y) < 12) b.vx += (sign(dx) || (this.id % 2 ? 1 : -1)) * 260 * dt;
+      if (Math.abs(dx) < 16 && Math.abs(b.y - o.body.y) < 14) b.vx += (sign(dx) || (this.id % 2 ? 1 : -1)) * 260 * dt;
     }
   }
 
@@ -233,7 +355,7 @@ export class Enemy {
     if (dist > 60 || dist < 10) return false;
     if ((h.vx * dx + h.vy * dy) / dist < 300) return false;
     this.lastDodgeRoll = ch.launchId;
-    const n = this.world.waves.current;
+    const n = this.world.tier();
     const chance = n < 2 ? 0 : Math.min(0.35, 0.06 * n);
     if (Math.random() > chance) return false;
     const away = sign(b.x - this.hero.body.x) || 1;
@@ -294,8 +416,8 @@ export class Enemy {
         } else {
           this.climbing = null;
           // ready and in reach: try to start an attack (the director spaces them out)
-          if (sameLevel && adx < 26 && Math.abs(dy) < 22 && this.cd <= 0 && !this.hero.dead && w.requestToken(this)) {
-            this.state = 'windup'; this.timer = rand(0.34, 0.46);
+          if (sameLevel && adx < 28 && Math.abs(dy) < 22 && this.cd <= 0 && !this.hero.dead && w.requestToken(this)) {
+            this.state = 'windup'; this.timer = rand(0.38, 0.5); sfx.tell(false);
           } else if (this.hesitate > 0) {
             if (b.onGround) b.vx = approach(b.vx, 0, 500 * dt);
           } else {
@@ -304,7 +426,7 @@ export class Enemy {
             if (adx > want + 5) this.walkTo(h.x, this.speed, dt);
             else if (adx < want - 5) {
               const back = b.x - sign(dx) * 20;
-              if (!(back > PIT.x - 6 && back < PIT.x + PIT.w + 6)) this.walkTo(back, this.speed * 0.55, dt);
+              if (!this.gapAhead(-sign(dx))) this.walkTo(back, this.speed * 0.55, dt);
               else if (b.onGround) b.vx = approach(b.vx, 0, 500 * dt);
             } else if (b.onGround) b.vx = approach(b.vx, Math.sin(this.t * 3 + this.id) * 18, 300 * dt);
           }
@@ -316,7 +438,7 @@ export class Enemy {
         b.vx = approach(b.vx, 0, 900 * dt);
         this.facing = sign(dx) || this.facing;
         this.timer -= dt;
-        if (this.timer <= 0) { this.state = 'lunge'; this.timer = 0.22; b.vx = this.facing * 230; b.vy = Math.min(b.vy, -70); }
+        if (this.timer <= 0) { this.state = 'lunge'; this.timer = 0.22; b.vx = this.facing * 230; b.vy = Math.min(b.vy, -70); sfx.whoosh(500); }
         break;
       case 'lunge':
         this.attackActive = true;
@@ -424,14 +546,15 @@ export class Enemy {
     }
     if (this.state === 'hover') {
       const side = b.x < h.x ? -1 : 1;
-      const tx = clamp(h.x + side * (55 + (this.id % 3) * 14), 26, 430);
-      const ty = Math.max(-10, h.y - 78 - (this.id % 2) * 16 + Math.sin(this.t * 2.3) * 8);
+      const A = this.encounter ? this.encounter.area : { x: 0, y: -40, w: w.level.w, h: w.level.h };
+      const tx = clamp(h.x + side * (55 + (this.id % 3) * 14), A.x + 12, A.x + A.w - 12);
+      const ty = Math.max(A.y + 6, h.y - 70 - (this.id % 2) * 16 + Math.sin(this.t * 2.3) * 8);
       const d = norm(tx - b.x, ty - b.y);
       const sp = Math.min(115, d.l * 2.5);
       b.vx = approach(b.vx, d.x * sp, 420 * dt);
       b.vy = approach(b.vy, d.y * sp, 420 * dt);
       this.facing = sign(h.x - b.x) || 1;
-      if (this.cd <= 0 && !this.hero.dead && Math.abs(b.y - h.y) > 30 && w.requestDive(this)) {
+      if (this.cd <= 0 && !this.hero.dead && this.heroInArea(10) && Math.abs(b.y - h.y) > 30 && w.requestDive(this)) {
         this.state = 'telegraph'; this.timer = 0.6; this.diveTarget = { x: h.x, y: h.y };
         sfx.screech();
       }

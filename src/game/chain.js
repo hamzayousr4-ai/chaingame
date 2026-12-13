@@ -160,6 +160,7 @@ export class Chain {
 
   release() {
     if (this.state !== 'hooked') return;
+    sfx.release();
     this.retract();
   }
 
@@ -184,13 +185,25 @@ export class Chain {
     const w = this.world;
     w.impacts.hit({ kind: 'hook', x: this.head.x, y: this.head.y, nx: this.head.vx, ny: this.head.vy, speed: this.head.speed(), mass: target.body ? target.body.mass : 99, target: target.body ? target : null, source: 'chain' });
     w.particles.sparks(this.head.x, this.head.y, -this.head.vx, -this.head.vy, 5, 160);
-    sfx.hook();
+    // a clear "got it": the target flashes and a body hook sounds heavier than a ring
+    if (target.body) { target.flash = Math.max(target.flash || 0, 0.06); sfx.hookBody(); if (target.kind !== 'crate' && w.director) w.director.event('hookEnemy'); }
+    else sfx.hook();
+    w.particles.flash(this.head.x, this.head.y, 2);
     void pts;
   }
 
   yank() {
     if (this.yankCD > 0) return;
     const w = this.world, hero = w.hero, hb = hero.body;
+    // yanking a hanging cage snaps its chain: it drops toward you
+    if (this.state === 'hooked' && this.a.ref && this.a.ref.hang && !this.a.ref.cut) {
+      const c = this.a.ref;
+      w.cutCage(c, Math.sign(hb.x - c.body.x) * 140);
+      c.body.vy = -60;
+      hero.yankPose = 0.16; this.yankCD = CFG.yankCooldown;
+      sfx.yank(false);
+      return;
+    }
     if (this.state === 'hooked' || this.state === 'out') hero.yankPose = 0.16;
     const Y = CFG.yankStrength;
     if (this.state === 'hooked') {
@@ -390,7 +403,8 @@ export class Chain {
       } else if (this.state === 'out') this.retract();
     }
     if (input.pressed.yank) this.yank();
-    if (input.pressed.tether) this.startTether(aim);
+    if (input.pressed.tether && this.world.abilities.tether) this.startTether(aim);
+    else if (input.pressed.tether) this.world.lockedTether = 1.2;
 
     // Whirl: holding the chain out, the head follows your aim. It matches the
     // speed you sweep the aim at (flick = whip) and springs toward where you
@@ -432,6 +446,12 @@ export class Chain {
   // Phase 2: move free ends with world collision.
   integrate(dt) {
     const w = this.world;
+    // safety: a stowed or returning chain whose head got caught far from the
+    // hand (a gate slammed between them, a respawn) snaps back to the hand
+    if ((this.state === 'stowed' || this.state === 'retract') && this.a.kind === 'free') {
+      const h = w.hero.hand();
+      if (Math.hypot(this.head.x - h.x, this.head.y - h.y) > CFG.chainLength * 1.4) this.reset();
+    }
     for (const [end, body] of [[this.a, this.head], [this.b, this.tail]]) {
       if (end.kind !== 'free') continue;
       const vBefore = body.speed();
@@ -563,6 +583,7 @@ export class Chain {
       const c = corner(hit.box, Q, B);
       if (!c) break;
       c.s = Math.sign(cross(c.x - Q.x, c.y - Q.y, B.x - c.x, B.y - c.y));
+      c.box = hit.box;
       this.pivots.push(c);
     }
     // head side
@@ -573,6 +594,7 @@ export class Chain {
       const c = corner(hit.box, A, R);
       if (!c) break;
       c.s = Math.sign(cross(c.x - A.x, c.y - A.y, R.x - c.x, R.y - c.y));
+      c.box = hit.box;
       this.pivots.unshift(c);
     }
     // unwrap hand side
