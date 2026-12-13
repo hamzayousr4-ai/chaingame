@@ -23,6 +23,7 @@ or use the GitHub Pages build linked in the repo description.
 | Tether (after the Iron Grip relic) | E (or middle mouse) | LB |
 | Drive a spike (throw at stone): swing or tether from it | Left mouse at a wall/floor | RT |
 | Drop a hanging cage | Hook it and yank, or throw through its chain | same |
+| Copy a bug snapshot to the clipboard | F9 | – |
 | Pause / tuning / debug / restart (endless) | Esc / T / G / R | Start / View / – / – |
 
 In the keep, death sends you back to the last lit shrine. Hold the keep once to unlock **Endless waves** on the title screen (or open the page with `?endless`).

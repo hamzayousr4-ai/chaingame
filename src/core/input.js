@@ -13,7 +13,7 @@ const KEYMAP = {
   KeyE: 'tether',
   KeyT: 'tuning',
   KeyR: 'restart',
-  KeyG: 'debug',
+  KeyG: 'debug', F9: 'snapshot',
   KeyH: 'help',
   Escape: 'pause', KeyP: 'pause',
   KeyS: 'down', ArrowDown: 'down',

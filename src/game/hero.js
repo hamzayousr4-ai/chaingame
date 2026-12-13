@@ -48,6 +48,38 @@ export class Hero {
     this.scarf = Array.from({ length: 7 }, () => ({ x: x, y: y, ox: x, oy: y }));
   }
 
+  // Never stay stuck. (1) If the body overlaps stone or a crate (a gate,
+  // crate or cage shoved into you), push out the shortest way, preferring up.
+  // (2) If you've been pushing a direction on the ground for a while, there's
+  // no wall that way, and you haven't moved, hop free and let go of the chain.
+  unstick(dt) {
+    const b = this.body, w = this.world;
+    for (const s of w.solidsFor(b, this)) {
+      if (s.mat === 'bound') continue;
+      const ox = Math.min(b.x + b.hw, s.x + s.w) - Math.max(b.x - b.hw, s.x);
+      const oy = Math.min(b.y + b.hh, s.y + s.h) - Math.max(b.y - b.hh, s.y);
+      if (ox <= 0.5 || oy <= 0.5) continue;   // touching is fine; only real overlap is fixed
+      const up = b.y + b.hh - s.y;                 // lift onto it
+      if (up <= oy && up < 14) b.y -= up + 0.01;
+      else if (ox < oy) b.x += (b.x < s.x + s.w / 2 ? -ox : ox) + (b.x < s.x + s.w / 2 ? -0.01 : 0.01);
+      else b.y += (b.y < s.y + s.h / 2 ? -oy : oy) + (b.y < s.y + s.h / 2 ? -0.01 : 0.01);
+    }
+    const mx = this._input ? this._input.moveX : 0;
+    // a wall or crate right in front is a real block, not a glitch
+    const ax = b.x + mx * (b.hw + 1.5);
+    const blocked = w.solidsFor(b, this).some((q) => q.mat !== 'bound' && ax >= q.x && ax <= q.x + q.w && b.y + b.hh - 3 > q.y && b.y - b.hh + 3 < q.y + q.h);
+    const pushing = mx !== 0 && b.onGround && !blocked && this.wallDir !== mx && !this.dead;
+    if (pushing && Math.abs(b.x - (this.stuckX ?? b.x)) < 0.3) this.stuckT = (this.stuckT || 0) + dt;
+    else { this.stuckT = 0; this.stuckX = b.x; }
+    if (!pushing) this.stuckX = b.x;
+    if (this.stuckT > 0.6) {
+      this.stuckT = 0;
+      b.y -= 2; b.vy = -180; b.vx = mx * 80; b.onGround = false;
+      if (w.chain.state === 'hooked') w.chain.release();
+      w.events.push({ t: w.time, type: 'hero', kind: 'unstuck', x: Math.round(b.x), y: Math.round(b.y) });
+    }
+  }
+
   hand() {
     const b = this.body;
     return { x: b.x + this.facing * 4, y: b.y - 2 };
@@ -221,6 +253,7 @@ export class Hero {
 
   move(dt) {
     const b = this.body, w = this.world;
+    this.unstick(dt);
     const vyIn = b.vy;
     const r = moveBody(b, b.vx * dt, b.vy * dt, w.solidsFor(b, this), 0);
     const ground = r.hitY > 0;

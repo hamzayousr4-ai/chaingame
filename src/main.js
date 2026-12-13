@@ -93,7 +93,21 @@ function frame(now) {
       else begin();
     }
   }
-  for (const k of ['tuning', 'debug', 'pause', 'restart', 'help']) delete p[k];
+  if (p.snapshot) {
+    // F9: copy the game's state, to paste into a bug report
+    const w = world, h = w.hero, b = h.body, c = w.chain;
+    const snap = { mode, level: w.levelId, state: w.state, t: +w.time.toFixed(1),
+      hero: { x: +b.x.toFixed(1), y: +b.y.toFixed(1), vx: +b.vx.toFixed(1), vy: +b.vy.toFixed(1), ground: b.onGround, wallDir: h.wallDir, slide: h.sliding, hp: h.hp, dead: h.dead, stuckT: h.stuckT },
+      chain: { state: c.state, len: +c.len.toFixed(1), a: c.a.kind, ref: c.a.ref ? (c.a.ref.type || c.a.ref.kind) : null, pivots: c.pivots.length },
+      time: { scale: w.timeScale, hitstop: w.hitstop.t, slowmo: w.slowmo.k },
+      area: w.director && w.director.current() ? w.director.current().id : null,
+      near: w.staticSolids.filter((s) => Math.abs(s.x + s.w / 2 - b.x) < s.w / 2 + 30 && Math.abs(s.y + s.h / 2 - b.y) < s.h / 2 + 30).map((s) => [s.mat, s.x, s.y, s.w, s.h]),
+      enemies: w.enemies.filter((e) => Math.hypot(e.body.x - b.x, e.body.y - b.y) < 120).map((e) => [e.type, e.state, Math.round(e.body.x), Math.round(e.body.y), e.hooked, e.breaker ? 'B' : '']),
+      events: w.events.slice(-8) };
+    const txt = JSON.stringify(snap);
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => world.flash('State copied', 'paste it into the chat'), () => { console.log(txt); world.flash('State in the console', ''); });
+  }
+  for (const k of ['tuning', 'debug', 'pause', 'restart', 'help', 'snapshot']) delete p[k];
 
   if (mode === 'play' || mode === 'title' || mode === 'over') {
     const inp = mode === 'play' ? input : IDLE;
