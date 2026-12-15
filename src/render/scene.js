@@ -434,6 +434,23 @@ export class Scene {
         }
       } else { P(s.x - 3, s.y - 9, '#3a2f45', 6, 1); }
     }
+    // a run's exit: a stone archway with the next biome's pale light beyond it
+    const X = L.exit;
+    if (X && vis(X.x, X.y)) {
+      const x = Math.round(X.x), y = Math.round(X.y);
+      P(x - 10, y - 30, SC.stoneD, 20, 30);                       // the frame
+      P(x - 10, y - 30, SC.stoneT, 20, 1); P(x - 10, y - 30, SC.stoneL, 1, 30); P(x + 9, y - 30, SC.mortar, 1, 30);
+      for (let k = 0; k < 26; k++) {                               // the opening, rounded at the top
+        const half = k < 4 ? [2, 4, 5, 6][k] : 7, row = y - 27 + k;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 2.2 + k * 0.35);
+        P(x - half, row, k < 8 ? '#8f86c4' : pulse > 0.7 ? '#6d64a6' : '#5a5290', half * 2, 1);
+      }
+      P(x - 1, y - 26, '#d8d2ff', 2, 20);                         // a seam of light
+      for (let i = 0; i < 4; i++) {                                // motes drifting up through it
+        const ph = (t * 0.6 + i * 0.25) % 1;
+        P(x - 5 + ((i * 7) % 11), y - 2 - ph * 24, ph < 0.8 ? '#e8e4ff' : '#9a92d0');
+      }
+    }
     // relics: a bobbing iron emblem, only once its area is cleared
     for (const r of world.relics) {
       if (r.taken || !world.relicVisible(r) || !vis(r.x, r.y)) continue;

@@ -7,6 +7,7 @@ import { Input } from './core/input.js';
 import { UI } from './ui/ui.js';
 import { initAudio, setSlowmo, music } from './core/audio.js';
 import { loadTuning, CFG } from './game/config.js';
+import { seedFromUrl } from './gen/run.js';
 
 loadTuning();
 
@@ -23,7 +24,7 @@ let deathTimer = 0;
 const actions = {
   start(level) { if (mode === 'title') begin(level); },
   resume() { if (mode === 'pause') setMode(world.state === 'title' ? 'title' : 'play'); },
-  restart() { begin(); },
+  restart() { begin(undefined, true); },
   title() { world.reset('keep'); setMode('title'); ui.showBest(); },
 };
 const ui = new UI(document.getElementById('ui'), actions);
@@ -32,12 +33,15 @@ function setMode(m) {
   mode = m;
   ui.setScreen(m === 'title' ? 'title' : m === 'pause' ? 'pause' : m === 'over' ? 'over' : 'none');
 }
-let lastLevel = 'keep';
-function begin(level) {
+let lastLevel = 'run';
+// begin('run') starts a new generated run (a fresh seed, or ?seed=); restart replays the same seed
+function begin(level, sameSeed) {
   initAudio();
   music.start();
   lastLevel = level || lastLevel;
-  world.startRun(lastLevel);
+  const seed = lastLevel === 'run' ? (sameSeed && world.run ? world.run.seed : (!world.run ? seedFromUrl() : null)) : null;
+  world.startRun(lastLevel, seed);
+  if (lastLevel === 'run') world.flash(world.level.name, `seed ${world.run.seed}`, 2.6);
   deathTimer = 0;
   setMode('play');
 }
@@ -80,13 +84,13 @@ function frame(now) {
   if (mode === 'title') {
     if (p.pause) { setMode('pause'); ui.controls.classList.remove('hidden'); }
     else if (p.tether && ui.endlessOpen) begin('arena');
-    else if (p.jump || p.launch || p.restart || p.yank || p.reel) begin('keep');
+    else if (p.jump || p.launch || p.restart || p.yank || p.reel) begin('run');
   } else if (mode === 'play') {
     if (p.pause) setMode('pause');
     else if (p.restart && world.mode !== 'keep') begin();
   } else if (mode === 'pause') {
     if (p.pause) setMode(world.state === 'title' ? 'title' : 'play');
-    else if (p.restart) begin();
+    else if (p.restart) begin(undefined, true);
   } else if (mode === 'over') {
     if (p.restart || p.pause || p.jump) {
       if (world.state === 'won') { world.reset('keep'); setMode('title'); ui.showBest(); }
@@ -147,6 +151,7 @@ function frame(now) {
         else { ui.showGameOver(world); mode = 'over'; }
       }
     }
+    if (mode === 'play' && world.exitReached) { world.exitReached = false; world.nextBiome(); }
     if (mode === 'play' && world.state === 'won') {
       deathTimer += real;
       if (deathTimer > 3.2) { deathTimer = 0; ui.showVictory(world); mode = 'over'; }

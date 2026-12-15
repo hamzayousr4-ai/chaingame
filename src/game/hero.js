@@ -69,7 +69,8 @@ export class Hero {
     const ax = b.x + mx * (b.hw + 1.5);
     const blocked = w.solidsFor(b, this).some((q) => q.mat !== 'bound' && ax >= q.x && ax <= q.x + q.w && b.y + b.hh - 3 > q.y && b.y - b.hh + 3 < q.y + q.h);
     const pushing = mx !== 0 && b.onGround && !blocked && this.wallDir !== mx && !this.dead;
-    if (pushing && Math.abs(b.x - (this.stuckX ?? b.x)) < 0.3) this.stuckT = (this.stuckT || 0) + dt;
+    if (this.stuckX === undefined) this.stuckX = b.x;   // (was never set if you held a direction from the spawn: a phantom hop after 0.6 s)
+    if (pushing && Math.abs(b.x - this.stuckX) < 0.3) this.stuckT = (this.stuckT || 0) + dt;
     else { this.stuckT = 0; this.stuckX = b.x; }
     if (!pushing) this.stuckX = b.x;
     if (this.stuckT > 0.6) {
@@ -255,7 +256,7 @@ export class Hero {
     const b = this.body, w = this.world;
     this.unstick(dt);
     const vyIn = b.vy;
-    const r = moveBody(b, b.vx * dt, b.vy * dt, w.solidsFor(b, this), 0);
+    const r = moveBody(b, b.vx * dt, b.vy * dt, w.solidsFor(b, this), 0, w.chain.state === 'hooked' && w.chain.heroAttached ? 0 : 9);
     const ground = r.hitY > 0;
     if (ground && !this.wasGround && vyIn > 120) {
       // landing reads by height: a soft tap, a dust puff, or a hard landing with a dip and a thump

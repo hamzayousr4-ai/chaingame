@@ -4,10 +4,14 @@ import { CFG } from './config.js';
 import { buildArena } from './levels/arena.js';
 import { buildKeep } from './levels/keep.js';
 import { KeepDirector } from './director.js';
+import { Run } from '../gen/run.js';
 import { Body } from '../physics/body.js';
 import { moveBody, overlapBox, raycast, segBox, segCircle, pointInBoxes } from '../physics/collide.js';
 
-const LEVELS = { arena: buildArena, keep: buildKeep };
+const LEVELS = { arena: buildArena, keep: buildKeep, run: () => (CURRENT_RUN ? CURRENT_RUN.level() : buildKeep()) };
+let CURRENT_RUN = null;
+// generated levels (a run's biomes) register themselves here by id
+export function registerLevel(id, build) { LEVELS[id] = build; }
 // segment-segment intersection (for the scythe cutting a cage's chain)
 function segX(ax, ay, bx, by, cx, cy, dx, dy) {
   const r1 = bx - ax, r2 = by - ay, s1 = dx - cx, s2 = dy - cy, den = r1 * s2 - r2 * s1;
@@ -101,12 +105,34 @@ export class World {
     this.camera.snap(this);
   }
 
-  startRun(levelId) {
+  startRun(levelId, seed) {
+    if ((levelId || this.levelId) === 'run') { this.run = new Run(seed || (this.run && levelId === undefined ? this.run.seed : null)); CURRENT_RUN = this.run; }
+    else this.run = null;
     this.reset(levelId || this.levelId);
     this.state = 'play';
     if (this.mode === 'keep') this.director = new KeepDirector(this);
     else this.waves.start();
     this.camera.snap(this);
+  }
+
+  // A run: step through the exit into the next biome. Hearts, relic effects,
+  // kills and time carry over; the new biome is generated from the run's seed.
+  nextBiome() {
+    const h = this.hero, keep = { maxHp: h.maxHp, hp: h.hp, yankMul: this.yankMul, chainBonus: this.chainBonus || 0, kills: this.kills, time: this.time,
+      hints: this.director ? this.director.hintsShown : null, relics: this.director ? this.director.relicsTaken : null, deaths: this.director ? this.director.deaths : 0 };
+    this.run.advance();
+    this.setChainBonus(0);
+    this.reset('run');
+    this.state = 'play';
+    this.director = new KeepDirector(this);
+    this.hero.maxHp = keep.maxHp; this.hero.hp = Math.min(keep.maxHp, keep.hp + 1);   // a breather between biomes: one heart back
+    this.yankMul = keep.yankMul; this.setChainBonus(keep.chainBonus);
+    this.kills = keep.kills; this.time = keep.time;
+    if (keep.hints) this.director.hintsShown = keep.hints;
+    if (keep.relics) this.director.relicsTaken = keep.relics;
+    this.director.deaths = keep.deaths;
+    this.camera.snap(this);
+    this.flash(this.level.name, `${this.run.depth + 1} / 6`, 2.4);
   }
 
   // static solids = level stone + closed gates + unbroken cracked walls
@@ -355,7 +381,7 @@ export class World {
     this.hero.move(dt);
     for (const e of this.enemies) {
       const b = e.body, vx = b.vx, vy = b.vy;
-      const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, e.flung ? 0.3 : 0);
+      const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, e.flung ? 0.3 : 0, e.type !== 'flyer' && !e.flung && !e.hooked ? 9 : 0);
       b.onGround = r.hitY > 0;
       this.handleImpact(e, r, vx, vy);
     }

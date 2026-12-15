@@ -51,8 +51,8 @@ export class UI {
         <div class="t-name">The Keeper</div>
         <div class="t-sub">climb the keep. take it back.</div>
         <div class="t-best"></div>
-        <div class="t-cta">press any key or click to enter the keep</div>
-        <div class="menu t-modes"><button data-a="endless" class="t-endless">Endless waves</button></div>
+        <div class="t-cta">press any key or click to begin a run</div>
+        <div class="menu t-modes"><button data-a="classic">Classic keep</button><button data-a="endless" class="t-endless">Endless waves</button></div>
         <div class="t-hint">Esc / Start: controls</div>
       </div>
       <div class="pause screen hidden">
@@ -87,7 +87,7 @@ export class UI {
       b.addEventListener('mousedown', (e) => e.stopPropagation());
       b.addEventListener('click', (e) => { e.stopPropagation(); this.onButton(b.dataset.a); });
     });
-    this.title.addEventListener('mousedown', () => this.actions.start('keep'));
+    this.title.addEventListener('mousedown', () => this.actions.start('run'));
     this.buildTuning();
     this.showBest();
     this.setScreen('title');
@@ -97,6 +97,7 @@ export class UI {
     if (a === 'resume') this.actions.resume();
     if (a === 'title') this.actions.title();
     if (a === 'endless') { if (this.endlessOpen) this.actions.start('arena'); }
+    if (a === 'classic') this.actions.start('keep');
     if (a === 'restart') this.actions.restart();
     if (a === 'controls') this.controls.classList.toggle('hidden');
     if (a === 'sound') { setMuted(!isMuted()); this.pause.querySelector('[data-a="sound"]').textContent = `Sound: ${isMuted() ? 'off' : 'on'}`; }
@@ -118,8 +119,10 @@ export class UI {
 
   showVictory(world) {
     const d = world.director;
-    this.over.querySelector('.o-title').textContent = 'The keep is held';
-    this.over.querySelector('.o-stats').textContent = `${fmtTime(world.time)}  ·  ${world.kills} defeated  ·  ${d.deaths} falls  ·  relics ${d.relicsTaken.size}/3`;
+    this.over.querySelector('.o-title').textContent = world.run ? 'The Hall is taken' : 'The keep is held';
+    this.over.querySelector('.o-stats').textContent = world.run
+      ? `${fmtTime(world.time)}  ·  ${world.kills} defeated  ·  ${d.deaths} falls  ·  relics ${d.relicsTaken.size}  ·  seed ${world.run.seed}`
+      : `${fmtTime(world.time)}  ·  ${world.kills} defeated  ·  ${d.deaths} falls  ·  relics ${d.relicsTaken.size}/3`;
     const r = world.keepRecord;
     const best = this.over.querySelector('.o-best');
     best.textContent = r ? `best time ${fmtTime(r.bestTime)}  ·  endless waves unlocked` : '';

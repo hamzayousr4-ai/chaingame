@@ -157,6 +157,10 @@ export class KeepDirector {
       if (!hero.dead && Math.abs(hb.x - r.x) < 12 && Math.abs(hb.y - r.y) < 18) this.takeRelic(r);
     }
 
+    // a run's exit: step into it to go on to the next biome
+    const X = w.level.exit;
+    if (X && !this.exiting && !hero.dead && Math.abs(hb.x - X.x) < 10 && Math.abs(hb.y + hb.hh - X.y) < 10) { this.exiting = true; w.exitReached = true; sfx.shrine(); }
+
     this.updateHints();
   }
 
@@ -167,7 +171,7 @@ export class KeepDirector {
     e.state = 'active';
     if (!this.patrolWave(e) && e.wave === 0 && e.enemies.length === 0) { this.spawnWave(e, 0); sfx.waveStart(); }
     if (e.closeOnEnter.length) this.applyGates(false);
-    w.flash(e.name, null, 1.6);
+    if (e.name) w.flash(e.name, null, 1.6);
     // a sealed room means they know you're here
     if (e.closeOnEnter.length) for (const en of e.enemies) en.notice(0.35);
   }
@@ -180,7 +184,8 @@ export class KeepDirector {
     sfx.clear();
     if (e.final) { this.win(); return; }
     const relic = w.relics.find((r) => r.from === e.id && !r.taken);
-    w.flash(`${e.name}`, relic ? 'something glints nearby' : 'the way is open', 2);
+    if (e.name) w.flash(`${e.name}`, relic ? 'something glints nearby' : 'the way is open', 2);
+    else if (relic) w.flash('', 'something glints nearby', 2);
     if (relic) w.particles.sparks(relic.x, relic.y, 0, -1, 16, 140);
   }
 
@@ -204,7 +209,7 @@ export class KeepDirector {
     const w = this.world;
     this.won = true;
     w.state = 'won';
-    w.flash('The keep is held', null, 3);
+    w.flash(w.run ? 'The Hall is taken' : 'The keep is held', w.run ? `seed ${w.run.seed}` : null, 3);
     try {
       const b = JSON.parse(localStorage.getItem('chaingame.keep') || '{}');
       const time = Math.round(w.time);

@@ -60,7 +60,9 @@ export function pointInBoxes(x, y, boxes) {
 // Move a body by (dx,dy) against solid boxes, one axis at a time, in small
 // sub-steps so nothing tunnels. Returns which sides were hit and the speed
 // the body had into each surface (before it was zeroed / bounced).
-export function moveBody(b, dx, dy, solids, restitution = 0) {
+// step > 0: a body standing on the ground walks up any edge at most this many
+// px above its feet (uneven terrain, stairs, rubble) instead of stopping dead.
+export function moveBody(b, dx, dy, solids, restitution = 0, step = 0) {
   const out = { hitX: 0, hitY: 0, vx: 0, vy: 0, boxX: null, boxY: null };
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 4));
   const sx = dx / steps, sy = dy / steps;
@@ -70,6 +72,12 @@ export function moveBody(b, dx, dy, solids, restitution = 0) {
       for (const s of solids) {
         if (s === b.selfBox) continue;
         if (b.x - b.hw < s.x + s.w && b.x + b.hw > s.x && b.y - b.hh < s.y + s.h && b.y + b.hh > s.y) {
+          const lift = b.y + b.hh - s.y;
+          if (step > 0 && b.onGround && lift > 0 && lift <= step && dy >= -1e-6 && clearAt(b, b.x, s.y - b.hh - 0.001, solids)) {
+            b.y = s.y - b.hh - 0.001;   // stepped up: keep walking
+            out.stepped = (out.stepped || 0) + lift;
+            break;
+          }
           if (sx > 0) b.x = s.x - b.hw - 0.001; else b.x = s.x + s.w + b.hw + 0.001;
           out.hitX = sx > 0 ? 1 : -1; out.vx = b.vx; out.boxX = s;
           b.vx = -b.vx * restitution;
@@ -91,4 +99,13 @@ export function moveBody(b, dx, dy, solids, restitution = 0) {
     }
   }
   return out;
+}
+
+// Would a body fit at (x, y) without overlapping any solid?
+export function clearAt(b, x, y, solids) {
+  for (const s of solids) {
+    if (s === b.selfBox) continue;
+    if (x - b.hw < s.x + s.w && x + b.hw > s.x && y - b.hh < s.y + s.h && y + b.hh > s.y) return false;
+  }
+  return true;
 }

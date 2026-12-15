@@ -257,6 +257,34 @@ Also still open:
 - Bring crates, gates, lanterns, statues and the shrine bowls up to the 2x detail of the stone (v0.8.4).
 - Tune after the user plays (slam strength, sticky spikes, Chainbreaker timing).
 
+## TUESDAY MEGA BUILD (Dec 15)
+
+### M1. Research: what makes Dead Cells work, and what The Keeper takes from it
+Sources: Sébastien Bénard's "hybrid approach" level design article (deepnight.net / Game Developer), Thomas Vasseur's "3D pipeline for 2D animation" and Gwenaël Massé's colour deep dive (Game Developer), Bénard's GDC 2019 talk coverage, the Edgar generator's Dead Cells example, the Dead Cells wiki (runes, blueprints).
+- **Level generation is restrained.** The world map (order of biomes, where they connect) is fixed and hand-made. Each biome has its own *concept graph*: entrance and exit first, then special rooms (treasure, merchant), then combat/exploration rooms between them, with settings for length, number of special rooms, how labyrinthine it is and the minimum distance from entrance to exit. Each node is filled with a random hand-made room from that biome's pool that fits its position, door count and purpose; a misfit is retried with another room. Prison rooms never appear in the sewers.
+  - **Keeper takes:** a fixed biome order (Yard, Bridge, Well, Shaft, Rampart, Hall), a per-biome graph (main path + branches), hand-made room templates per biome, retry-until-it-fits placement, then validation.
+- **Enemy placement is a budget, with rules.** Monsters = combat tiles x density; dangerous monsters cost more; some can't share a platform; some need room to move.
+  - **Keeper takes:** an encounter budget per room scaled by depth, enemy costs, slot rules (brutes need floor width, flyers need air, nothing spawns near the door you came in by).
+- **Pacing alternates peaks and rests.** Rooms are purpose-built (combat, treasure, shop) and combat is short (Bénard's "two-second rule" per enemy).
+  - **Keeper takes:** combat rooms alternate with traversal/rest rooms; shrines sit between biomes.
+- **Art:** 3D models rendered to low-res pixel frames with normal maps, so lighting is dynamic and animation is cheap to redo. Animation is keyed with as few frames as read well, *then* interpolated. Colour: saturated, readable gameplay elements on darker, desaturated environments; warm light on what matters.
+  - **Keeper takes:** we can't run a 3D pipeline here, but we keep the principle: key poses first, then in-betweens, consistent pixel density (the 2x grid), gameplay objects brighter than the set, per-biome light colour. Proper animated enemy sheets need generated art (prompts in the asset section below).
+- **Progression:** runes are permanent and open new routes; blueprints found in a run become permanent only if you survive to spend cells on them; in-run items are temporary. "One more run" comes from new things entering the pool and from mastery.
+  - **Keeper takes (later milestone):** permanent chain abilities as runes, run-only upgrades found in rooms, a kill score per run with personal bests per seed.
+
+### M1. Audit of the existing game (v0.8.5)
+| | Systems |
+|---|---|
+| **PRESERVE** | Chain physics (rope + Verlet links, wrapping, tether, planted spikes); hero movement (coyote, buffer, wall jump, mantle, slide); impact director and hit-stop; "only collisions hurt"; enemy roster and their counters (ghoul, Chainbreaker, shielded brute, wraith); the no-black-outline rule; generated audio; the fixed 120 Hz loop. |
+| **IMPROVE** | Camera (fixed today: it could lose the hero when he left an unsealed fight area); enemy art (one painted pose each, posed by transforms); score (kills are counted but not shown or scored); stone rendering is one material everywhere. |
+| **REPLACE** | Hand-placed rectangle levels as the *only* way to make levels: one fixed keep, so every run is identical. Replaced by generated levels from room templates (the hand-made keep stays as "Classic"). |
+| **EXPAND** | The level data format (solids, rings, encounters, gates, shrines, relics): the generator outputs exactly this, so world, director, renderer and combat need no rewrite. The keep director (encounters, gates, shrines) runs generated encounters. Endless waves stay a side mode. |
+
+**Risks found:**
+- The level art is pre-rendered at 2x for the whole level, so one giant map would be too large. Each biome is its own generated level, linked by exits, the way Dead Cells chains biomes.
+- Ground movement had no step-up, so uneven terrain would stop walkers at every 8 px step. Needed before terrain.
+- Nothing measured the hero's real jump, so a validator would have guessed. It now measures it from the physics.
+
 ### NEXT SESSION (handoff, agreed with the user)
 1. ~~**Plant your own anchors**~~ (done in v0.8.1; the notes below are kept for reference):
    - A throw that hits stone (rather than an enemy or ring) sticks there.
