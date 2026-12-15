@@ -178,7 +178,7 @@ export function drawTerrain(canvas, L) {
       if (M.erode && e === 0 && h2(X, Y, s0 + 11) < M.erode && !oN) continue;
       if (M.erode && oN && py === 0 && h2(Math.floor(X / 3), cy, s0 + 12) < M.erode * 0.5) continue;
       let c;
-      if (art && pier(cx, cy)) {
+      if (art && M0.body === 'earth' && pier(cx, cy)) {
         // a ruined masonry pier: cut blocks, lit edges, grey stone (not soil)
         const row = Math.floor(Y / 10), off = (row % 2) * 7, lx = (X + off) % 14, ly = Y % 10;
         c = lx === 0 || ly === 0 ? [34, 28, 40] : pierPal[Math.floor(h2(Math.floor((X + off) / 14), row, s0) * pierPal.length)];

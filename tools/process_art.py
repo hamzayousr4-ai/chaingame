@@ -58,12 +58,37 @@ def no_black_edges(rgb, mask):
             if inner: out[y, x] = np.mean(inner, axis=0) * 0.75
     return out
 
+def despill(rgb, mask):
+    # leftover magenta cast on cool palettes: pull red down toward the green-blue average
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    spill = (mask > 0) & ((r - g) > 14) & ((b - g) > 14) & (r > g + (b - g) * 0.35)
+    out = rgb.copy()
+    out[..., 0] = np.where(spill, g + (r - g) * 0.2, r)
+    return out
+
+def drop_spill_edges(rgb, mask):
+    # fringe pixels with a pink cast on the silhouette edge are background bleed: drop them
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    spill = (mask > 0) & ((r - g) > 10) & ((b - g) > 10)
+    m = mask.copy()
+    for _ in range(2):
+        edge = np.zeros_like(m, bool)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            edge |= np.roll(np.roll(m, dy, 0), dx, 1) == 0
+        m = np.where(spill & edge & (m > 0), 0, m)
+    return m
+
 def save(rgb, mask, name):
+    if SCALE.get('despill'): mask = drop_spill_edges(rgb, mask); rgb = despill(rgb, mask)
     a = np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), (mask * 255).astype(np.uint8)])
     Image.fromarray(a, 'RGBA').save(os.path.join(OUT, name))
     return a.shape[1], a.shape[0]
 
 manifest = {}
+# art-pixel size per image (source px per game px); override in <src>/scales.json
+SCALE = {'far': 3.0, 'mid': 4.5, 'near': 6.0, 'sky': 6.3, 'ground': None, 'edges': 6.0}
+_sp = os.path.join(SRC, 'scales.json')
+if os.path.exists(_sp): SCALE.update(json.load(open(_sp)))
 
 # ---------- parallax strips ----------
 def strip(name, k, colors):
@@ -82,13 +107,13 @@ def strip(name, k, colors):
     w, h = save(rgb, m, name + '.png')
     manifest[name] = {'w': w, 'h': h, 'base': [int(v) for v in base]}
 
-strip('far', 3.0, 20)
-strip('mid', 4.5, 24)
-strip('near', 6.0, 24)
+strip('far', SCALE['far'], 20)
+strip('mid', SCALE['mid'], 24)
+strip('near', SCALE['near'], 24)
 
 # ---------- sky: rebuild the gradient at full size, keep moon / clouds / stars at their true size ----------
 a = load('sky.png'); H, W = a.shape[:2]
-k = 6.3
+k = SCALE['sky']
 rowmed = np.median(a, axis=1)                       # the gradient, per source row
 fh = 360
 stops = [rowmed[int(i * (H - 1) / 11)].astype(int).tolist() for i in range(12)]
@@ -127,7 +152,9 @@ manifest['sky'] = {'stops': stops, 'overlay': 'sky_overlay.png'}
 
 # ---------- ground texture (tiles) ----------
 a = load('ground.png')
-rgb, m = shrink(a, np.ones(a.shape[:2], np.float32), 1254 / 152, 152, 152)
+_gk = SCALE['ground'] or 1254 / 152
+_gs = int(round(a.shape[1] / _gk))
+rgb, m = shrink(a, np.ones(a.shape[:2], np.float32), _gk, _gs, _gs)
 rgb = quantize(rgb, m, 20)
 # make it wrap: blend nothing (pixel art); instead mirror-match by cutting where the
 # left/right and top/bottom columns are most alike
@@ -151,7 +178,7 @@ GROUND_L = np.sort(_l)
 
 # ---------- edge pieces (sprite sheet -> components, sorted into kinds by row) ----------
 a = load('edges.png'); al = magenta_alpha(a)
-rgb, m = shrink(a, al, 6.0)
+rgb, m = shrink(a, al, SCALE['edges'])
 rgb = quantize(rgb, m, 24); rgb = no_black_edges(rgb, m)
 oh, ow = m.shape; seen = np.zeros_like(m); comps = []
 for y in range(oh):
@@ -192,7 +219,7 @@ for ri, (cyc, cs) in enumerate(rows):
             for xx in range(sub.shape[1]):
                 if not sm[yy, xx]: continue
                 r_, g_, b_ = sub[yy, xx]
-                if g_ > b_ + 12 and g_ >= r_ - 6: continue               # foliage keeps its greens
+                if g_ > b_ + 4 and g_ > r_ + 2: continue                 # foliage keeps its greens
                 if r_ > 160 and g_ > 140: continue                       # pale flowers
                 l = (0.3 * r_ + 0.59 * g_ + 0.11 * b_)
                 sub[yy, xx] = GROUND_PAL[int(np.argmin(np.abs(GROUND_L - l)))]

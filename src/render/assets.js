@@ -1,7 +1,7 @@
 // Generated biome art (processed by tools/process_art.py onto the fine pixel grid).
 // Loaded in the background at startup; a level built before its art arrives is
 // rebuilt once it does.
-export const ART_BIOMES = ['yard'];
+export const ART_BIOMES = ['yard', 'bridge'];
 const BASE = 'art/generated/';
 export const ART = {};
 const waiting = new Set();
