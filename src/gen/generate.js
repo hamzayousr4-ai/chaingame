@@ -16,10 +16,10 @@ import { GridMap, validateLevel } from './validate.js';
 export const BIOMES = [
   { id: 'yard', name: 'The Outer Yard', flow: 'R', len: [4, 5], tier: 1, branches: 1, outdoor: true, pieces: true },
   { id: 'bridge', name: 'The Broken Bridge', flow: 'R', len: [5, 5], tier: 2, branches: 1, outdoor: true, pieces: true, chasm: true },
-  { id: 'well', name: 'The Well', flow: 'R', len: [4, 5], tier: 3, branches: 1 },
+  { id: 'well', name: 'The Well', flow: 'R', len: [4, 5], tier: 3, branches: 1, pieces: true },
   { id: 'shaft', name: 'The Shaft', flow: 'U', len: [3, 4], tier: 3, branches: 0 },
   { id: 'rampart', name: 'The Rampart', flow: 'R', len: [5, 5], tier: 4, branches: 1, outdoor: true, pieces: true },
-  { id: 'hall', name: "The Keeper's Hall", flow: 'R', len: [4, 4], tier: 5, branches: 1, end: 'boss' },
+  { id: 'hall', name: "The Keeper's Hall", flow: 'R', len: [4, 4], tier: 5, branches: 1, end: 'boss', pieces: true },
 ];
 
 // ---------- templates (each also mirrored, so a hand-made room has two faces) ----------
@@ -68,7 +68,7 @@ const RHYTHMS = {
 };
 function layoutPieces(B, rng) {
   const n = rng.int(B.len[0], B.len[1]);
-  const types = ['start', ...rng.pick(RHYTHMS[n]), 'exit'];
+  const types = ['start', ...rng.pick(RHYTHMS[n]), B.end === 'boss' ? 'boss' : 'exit'];
   const placed = [], used = new Set();
   let x = 0, y = 0;
   for (let i = 0; i < types.length; i++) {
@@ -328,7 +328,15 @@ function buildEncounters(placed, B, depth, rng, G) {
     }
     p.encounter = id;
     let area = { x: (p.gx + 1) * TILE, y: (p.gy + 1) * TILE, w: (p.W - 2) * TILE, h: (p.H - 2) * TILE };
-    if (p.t.piece) {
+    // a set piece that seals (the throne room): its gates drop as you come in
+    if (p.t.piece && p.t.seal) {
+      p.t.seal.forEach(([sx, sy, sw, sh], k) => {
+        const gid = `${id}-seal${k}`;
+        gates.push({ id: gid, x: (p.gx + sx) * TILE, y: (p.gy + sy) * TILE, w: sw * TILE, h: sh * TILE, closed: false });
+        ids.push(gid);
+      });
+    }
+    if (p.t.piece && p.type !== 'boss') {
       const all = [...ground, ...heavy, ...air];
       const x0 = Math.max(p.gx, Math.min(...all.map((q) => q.gx)) - 10), x1 = Math.min(p.gx + p.W, Math.max(...all.map((q) => q.gx)) + 10);
       const y0 = Math.max(p.gy, Math.min(...all.map((q) => q.gy)) - 10), y1 = Math.min(p.gy + p.H, Math.max(...all.map((q) => q.gy)) + 4);
@@ -413,7 +421,7 @@ export function debugPieces(biomeId, ids) {
   const placed = []; let x = 0, y = 0;
   seq.forEach((t, i) => {
     if (i > 0) { const p = placed[i - 1]; x = p.x + p.W; y = p.y + p.t.sockets.R.floor - t.sockets.L.floor; }
-    placed.push({ t, x, y, W: t.W, H: t.H, dIn: null, dOut: null, type: i === 0 ? 'start' : i === seq.length - 1 ? 'exit' : t.type, main: true, idx: i });
+    placed.push({ t, x, y, W: t.W, H: t.H, dIn: null, dOut: null, type: i === 0 ? 'start' : i === seq.length - 1 ? (t.type === 'boss' ? 'boss' : 'exit') : t.type, main: true, idx: i });
   });
   const r = build(B, bi, 'DBG', placed, rng);
   return { problems: r.problems || [], rows: (r.level ? r.level.grid.rows : r.g && r.g.map((q) => q.join(''))) };

@@ -86,6 +86,11 @@ export function parsePiece(def) {
       let f = 0; while (f < H && !solid(x, f)) f++;
       if (f >= H) err(`open side ${side} has no floor`);
       sockets[side] = { floor: f };
+    } else if (kind === 'pass') {
+      // indoors: a passage through the edge; pieces join where their passage floors meet
+      let y = H - 1; while (y >= 0 && solid(x, y)) y--;
+      if (y < 0) err(`pass side ${side} has no opening`);
+      sockets[side] = { floor: y + 1 };
     } else if (kind === 'door') {
       let s = -1;
       for (let y = 0; y <= H; y++) {

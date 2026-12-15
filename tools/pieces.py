@@ -65,8 +65,11 @@ class P:
         return s
     def at(s, x, y, c): s.g[y][x] = c; return s
     def top(s, x):
+        # the first floor under open space (indoors, skip the rock ceiling first)
+        seen_air = False
         for y in range(s.H):
-            if s.g[y][x] in '#M-=x': return y
+            if s.g[y][x] not in '#M-=x': seen_air = True
+            elif seen_air: return y
         raise SystemExit(f'{s.id}: no ground at {x}')
     def on(s, x, c):
         s.g[s.top(x) - 1][x] = c
@@ -77,8 +80,23 @@ class P:
         s.id += '~m'
         return s
 
+    def rock(s, c='#'):
+        # indoors: start from solid rock and carve the spaces out
+        s.fl = [s.H] * s.W
+        s.g = [[c] * s.W for _ in range(s.H)]
+        return s
+
     def check(s):
         for side, x in (('L', 0), ('R', s.W - 1)):
+            if s.edges[side] == 'pass':
+                col = [s.g[y][x] not in '#M-=x' for y in range(s.H)]
+                runs = [y for y in range(s.H) if col[y] and (y == 0 or not col[y - 1])]
+                if len(runs) != 1: raise SystemExit(f'{s.id}: pass edge {side} needs exactly one opening')
+                y0 = runs[0]; y1 = y0
+                while y1 + 1 < s.H and col[y1 + 1]: y1 += 1
+                if y1 - y0 + 1 < 4: raise SystemExit(f'{s.id}: pass edge {side} is too low')
+                if y1 + 1 >= s.H: raise SystemExit(f'{s.id}: pass edge {side} has no floor')
+                continue
             if s.edges[side] != 'open': continue
             col = [s.g[y][x] for y in range(s.H)]
             f = next((y for y, c in enumerate(col) if c in '#M-=x'), None)
@@ -625,6 +643,198 @@ def ramp_chapel(v):
     for x in range(9, 35, 2): p.at(x, 2, 'M')
     return p
 
+# ===================== THE WELL (indoors) =====================
+# The flooded cisterns under the keep: vaulted halls, channels, sluices, pipes.
+# Carved out of rock; pieces join where their passage floors meet.
+WELL = ['well']
+
+def well_hall(v):
+    # A long vaulted cistern hall. Its floor channel is sunk two deep, with old
+    # iron grating spikes in it: fling them in. The ring hangs from the vault.
+    W = 66
+    p = P(f'well_hall{v}', W, 28, 'combat', WELL, L='pass', R='pass').rock()
+    p.air(0, 8, W - 1, 21)
+    for x0 in range(4, W - 6, 12): p.arch(x0, x0 + 9, 6, 9, '.')     # the vault's bays
+    for x0 in range(2, W - 4, 12): p.back(x0, 9, x0 + 1, 21)         # pillars behind
+    ch = (24, 35) if v == 0 else (34, 45)
+    p.air(ch[0], 22, ch[1], 23)
+    for x in range(ch[0] + 2, ch[1] - 1): p.at(x, 23, '^')
+    p.at(ch[0], 23, '~').at(ch[1], 23, '~')
+    p.at((ch[0] + ch[1]) // 2, 13, 'o')
+    p.at(14, 9, 'p').at(52, 9, 'p')
+    p.on(15, 'e').on(44 if v == 0 else 22, 'e').on(56, 'E' if v == 1 else 'e')
+    p.at(40, 13, 'a')
+    return p
+
+def well_pipes(v):
+    # The pipe gallery: a low walk under a timber catwalk. Fight on both levels;
+    # the ledges at each end join them. A relic waits on the catwalk's far end.
+    W = 60
+    p = P(f'well_pipes{v}', W, 30, 'combat', WELL, L='pass', R='pass').rock()
+    p.air(0, 8, W - 1, 22)
+    p.plat(8, 51, 14, '=')                                          # the catwalk
+    p.air(26, 14, 30, 14)                                           # a broken plank
+    p.plat(3, 6, 18).plat(53, 56, 18)                               # ledges up to it
+    for x in (12, 24, 36, 48): p.at(x, 8, 'p')
+    p.at(50, 13, '$')
+    p.on(20, 'e').at(38, 13, 'e').on(44, 'e')
+    p.at(30, 11, 'a')
+    return p
+
+def well_sluice(v):
+    # A sluice dam across the channel. Climb the stepped dam, cross its crest,
+    # and step down the low side. In the low side's first block, a drain
+    # alcove is walled up with cracked stone: slam it open.
+    W = 58
+    p = P(f'well_sluice{v}', W, 34, 'traverse', WELL, L='pass', R='pass').rock()
+    p.air(0, 6, W - 1, 27)
+    p.rect(0, 22, 15, 27)                                           # the high side's floor
+    p.rect(13, 19, 15, 21)                                          # a step up to the crest
+    p.rect(16, 16, 33, 27)                                          # the dam
+    p.rect(34, 20, 41, 27)                                          # the low side's first block
+    p.rect(42, 24, 44, 27)                                          # and a step down
+    p.back(35, 21, 40, 23)                                          # the drain alcove
+    for y in (21, 22, 23): p.at(41, y, 'x')
+    p.at(36, 23, '$').at(39, 23, '?')
+    p.at(26, 11, 'a')
+    p.on(46, 'e')
+    for x in range(46, W, 5): p.at(x, 27, '~')
+    return p
+
+def well_drop(v):
+    # The cisterns step down into the dark: a stair of broken basins, each one
+    # spilling into the next. You come out a storey lower.
+    W = 56
+    p = P(f'well_drop{v}', W, 40, 'traverse', WELL, L='pass', R='pass').rock()
+    p.air(0, 6, 13, 15).air(14, 6, 27, 20).air(28, 10, 41, 25).air(42, 16, W - 1, 31)
+    p.at(20, 19, '~').at(34, 24, '~')
+    p.plat(30, 34, 18)
+    p.at(32, 17, '$')
+    p.at(26, 12, 'a')
+    p.on(46, 'e')
+    p.at(8, 6, 'p').at(22, 6, 'p')
+    return p
+
+def well_rest(v):
+    # A dry alcove above the waterline: a shrine, candles, someone's last notes.
+    W = 40
+    p = P(f'well_rest{v}', W, 26, 'rest', WELL, L='pass', R='pass').rock()
+    p.air(0, 8, W - 1, 19)
+    p.air(12, 4, 27, 7)                                              # the alcove's vault
+    p.rect(14, 18, 25, 19)                                           # the dry step
+    p.at(19, 17, 'S').at(16, 17, 'n').at(23, 17, '?')
+    p.at(19, 4, 'L')
+    return p
+
+def well_cistern(v):
+    # The great round cistern: a dark pool with spiked grates in its bed, and
+    # stepping stones around the rim. Everything you fling ends up in the pool.
+    W = 64
+    p = P(f'well_cistern{v}', W, 34, 'combat', WELL, L='pass', R='pass').rock()
+    p.air(0, 6, W - 1, 21)
+    p.arch(6, W - 7, 2, 6, '.')                                      # the dome
+    p.air(14, 22, 49, 26)                                            # the pool
+    for x in range(16, 48): p.at(x, 26, '^' if x % 4 else '~')
+    for x0 in (20, 31, 42) if v == 0 else (18, 29, 40): p.rect(x0, 22, x0 + 3, 26)   # stepping stones
+    p.at(32, 9, 'o')
+    p.on(12, 'e').on(33, 'E').on(52, 'e')
+    p.at(26, 12, 'a')
+    return p
+
+# ===================== THE KEEPER'S HALL (indoors) =====================
+HALL = ['hall']
+
+def hall_gallery(v):
+    # The long gallery: statues of the Keepers on plinths you can fling them
+    # into, banners between the windows, a raised dais at the far end.
+    W = 68
+    p = P(f'hall_gallery{v}', W, 28, 'combat', HALL, L='pass', R='pass').rock()
+    p.air(0, 6, W - 1, 21)
+    for x0 in range(6, W - 4, 14): p.back(x0, 7, x0 + 3, 21)         # pilasters behind
+    for x in ((18, 32, 46) if v == 0 else (14, 28, 42)):
+        p.rect(x, 20, x + 2, 21, 'M'); p.at(x + 1, 19, 'T')
+    if v == 0: p.rect(54, 19, W - 1, 21, 'M')
+    else: p.rect(0, 19, 12, 21, 'M')
+    for x in (12, 26, 40, 54): p.at(x, 7, 'b')
+    for x in (19, 47): p.at(x, 6, 'L')
+    p.on(24, 'e').on(38, 'e').on(56 if v == 0 else 12, 'E')
+    p.at(33, 11, 'a')
+    return p
+
+def hall_library(v):
+    # The library: climb the stacks to cross over the fallen shelves; a reading
+    # room at the top holds a relic and the Keepers' records.
+    W = 60
+    p = P(f'hall_library{v}', W, 34, 'traverse', HALL, L='pass', R='pass').rock()
+    p.air(0, 4, W - 1, 27)
+    p.rect(20, 18, 39, 27, 'M')                                      # the fallen stacks
+    for x0, y in ((8, 24), (12, 20), (16, 16)): p.plat(x0, x0 + 4, y, '=')
+    for x0, y in ((43, 16), (47, 20), (51, 24)): p.plat(x0, x0 + 4, y, '=')
+    p.plat(22, 37, 10, '=')                                          # the reading room floor
+    p.at(24, 9, '$').at(35, 9, '?')
+    p.at(30, 4, 'L')
+    p.at(30, 14, 'a')
+    p.on(50, 'e')
+    return p
+
+def hall_crypt(v):
+    # A broken floor drops into the crypt under the hall. Fight among the
+    # sarcophagi, then climb the toppled lid back up.
+    W = 62
+    p = P(f'hall_crypt{v}', W, 36, 'combat', HALL, L='pass', R='pass').rock()
+    p.air(0, 6, 17, 17).air(44, 6, W - 1, 17)                        # the hall above, either side
+    p.air(14, 18, 47, 29)                                            # the crypt
+    p.air(18, 6, 43, 17)                                             # the broken floor between
+    for x0 in (22, 33): p.rect(x0, 27, x0 + 4, 29, 'M')             # sarcophagi
+    p.rect(42, 25, 47, 29, 'M').rect(44, 21, 47, 24, 'M')            # the toppled lid: a way up
+    p.rect(14, 25, 17, 29, 'M').rect(14, 21, 15, 24, 'M')
+    p.on(29, 'e').on(38, 'E').on(20, 'e')
+    p.at(30, 12, 'a')
+    p.at(24, 26, 'n').at(35, 26, 'n')
+    return p
+
+def hall_stair(v):
+    # The grand stair: up from the lower hall to the upper gallery.
+    W = 50
+    p = P(f'hall_stair{v}', W, 36, 'traverse', HALL, L='pass', R='pass').rock()
+    p.air(0, 6, W - 1, 29)
+    p.rect(0, 26, 9, 29, 'M')
+    for i, x0 in enumerate(range(10, 40, 5)):
+        p.rect(x0, 26 - i * 3, x0 + 4, 29, 'M')
+    p.rect(40, 8, W - 1, 29, 'M').air(40, 6, W - 1, 7)
+    p.air(0, 2, W - 1, 5)
+    p.at(30, 4, 'L').at(18, 4, 'b')
+    p.at(25, 12, 'a')
+    return p
+
+def hall_chapel(v):
+    # The Keepers' chapel: a shrine under the window, their names on the wall.
+    W = 42
+    p = P(f'hall_chapel{v}', W, 28, 'rest', HALL, L='pass', R='pass').rock()
+    p.air(0, 8, W - 1, 21)
+    p.air(10, 3, 31, 7)
+    p.rect(17, 20, 24, 21, 'M')
+    p.at(20, 19, 'T').at(14, 21, 'S').at(27, 21, 'n').at(11, 21, '?')
+    p.at(20, 3, 'L').at(13, 8, 'b').at(28, 8, 'b')
+    return p
+
+def hall_throne(v):
+    # The throne room. The doors close behind you. Rings in the vault, a pit of
+    # spikes before the dais, the throne at the far end.
+    W = 66
+    p = P(f'hall_throne{v}', W, 30, 'boss', HALL, L='pass', R='wall', seal=[[1, 19, 1, 4]]).rock()
+    p.air(0, 19, 3, 22)
+    p.air(2, 4, W - 3, 22)
+    p.arch(6, W - 7, 2, 5, '.')
+    p.air(20, 23, 27, 23)
+    for x in range(20, 28): p.at(x, 23, '^')
+    p.rect(48, 20, W - 3, 22, 'M').rect(45, 21, 47, 22, 'M').rect(42, 22, 44, 22, 'M')   # the dais
+    p.plat(4, 11, 14).plat(55, 62, 12)
+    p.at(16, 10, 'o').at(32, 8, 'o').at(42, 10, 'o')
+    p.on(10, 'e').on(36, 'e').at(52, 19, 'E').at(30, 7, 'a').at(46, 8, 'a')
+    p.at(58, 19, 'T').at(12, 5, 'b').at(30, 5, 'L').at(50, 5, 'b').at(40, 5, 'L')
+    return p
+
 # ===================== THE JOINS (no portals) =====================
 # Each join is one authored piece that ends one biome and begins the next. The
 # same piece sits in both levels; you cross from one to the other at Z, deep
@@ -664,7 +874,8 @@ def wellhouse(p, role):
     p.back(24, 20, 29, 50)                                       # the well shaft
     p.plat(24, 25, 40).plat(28, 29, 46)
     p.back(14, 51, W - 2, 56)                                    # the cistern chamber
-    p.back(W - 1, 53, W - 1, 56)                                 # its door on
+    p.back(W - 1, 53, W - 1, 56)                                 # its way on
+    p.rect(W - 1, 0, W - 1, 52)
     p.at(20, 14, 'L').at(36, 14, 'L')
     p.at(16, 19, 'n').at(40, 19, 'n')
     p.at(27, 34, 'Z')
@@ -723,10 +934,10 @@ def hall_gate(p, role):
 
 JOINS = []
 JOINS += join('gatehouse', 'yard', 'bridge', 84, 30, 'open', 'open', 'x', [36, 18, 1, 6], gatehouse)
-JOINS += join('wellhouse', 'bridge', 'well', 62, 58, 'open', 'door', 'y', [24, 20, 6, 1], wellhouse)
-JOINS += join('cistern', 'well', 'shaft', 58, 51, 'door', 'wall', 'y-', [0, 46, 1, 4], cistern_climb)
+JOINS += join('wellhouse', 'bridge', 'well', 62, 58, 'open', 'pass', 'y', [24, 20, 6, 1], wellhouse)
+JOINS += join('cistern', 'well', 'shaft', 58, 51, 'pass', 'wall', 'y-', [0, 46, 1, 4], cistern_climb)
 JOINS += join('towerstair', 'shaft', 'rampart', 58, 56, 'wall', 'open', 'y-', [26, 55, 4, 1], tower_stair)
-JOINS += join('hallgate', 'rampart', 'hall', 88, 26, 'open', 'door', 'x', [42, 14, 1, 6], hall_gate)
+JOINS += join('hallgate', 'rampart', 'hall', 88, 26, 'open', 'pass', 'x', [42, 14, 1, 6], hall_gate)
 
 emit(yard_wake, [0, 1], mirror=False)
 emit(yard_bowl, [0, 1])
@@ -755,6 +966,18 @@ emit(ramp_watch, [0], mirror=False)
 emit(ramp_court, [0, 1], mirror=False)
 emit(ramp_crane, [0, 1])
 emit(ramp_chapel, [0], mirror=False)
+emit(well_hall, [0, 1])
+emit(well_pipes, [0])
+emit(well_sluice, [0])
+emit(well_drop, [0])
+emit(well_rest, [0], mirror=False)
+emit(well_cistern, [0, 1])
+emit(hall_gallery, [0, 1])
+emit(hall_library, [0])
+emit(hall_crypt, [0])
+emit(hall_stair, [0])
+emit(hall_chapel, [0], mirror=False)
+emit(hall_throne, [0], mirror=False)
 pieces += JOINS
 
 out = sys.argv[1] if len(sys.argv) > 1 else 'src/gen/pieces.js'

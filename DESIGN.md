@@ -425,18 +425,22 @@ The user's verdict on the room-box layouts: the art looks good, but the layout i
 2. "I don't want portals that lead to new areas, I want the whole thing to feel like a proper environment."
 
 **What changed.**
-- **Open-air biomes (Yard, Bridge, Rampart) are built from set pieces, not rooms.**
+- **Yard, Bridge, Rampart, Well and Hall are built from set pieces, not rooms.** (The Shaft, which climbs vertically, still uses its rooms.)
   - A set piece is a hand-authored, multi-screen chunk of landscape, drawn with a small terrain kit in `tools/pieces.py`: ground profiles, slopes, crags, arches, masonry, back walls.
-  - Its left and right edges are open sky above a floor, so pieces join floor to floor. There are no boxes, ceilings or seam walls.
+  - Its left and right edges are open sky above a floor (outdoors) or a passage through rock (indoors), so pieces join floor to floor. There are no boxes, ceilings or seam walls.
   - Each piece has a written purpose (its comment says what it is for) and one or two authored variants, and most can be mirrored. A seed picks among designed versions, never noise.
 - **Rhythm is authored.** A level is a start, then 4–5 pieces in a fixed rhythm (fight, crossing, fight, rest, crossing…), then the join. A piece never repeats within a level, and no two of the same kind come in a row. Of a piece's two faces, the one that keeps the land near its starting height is preferred, so the landscape rolls instead of drifting off.
-- **The pieces (each biome has 4 fights, 4 crossings and 1–2 rests):**
+- **The pieces:**
 
   | Biome | Fights | Crossings | Rests |
   |---|---|---|---|
   | Yard | the bowl under the crag, the moat causeway, the roofless chapel, the graveyard and its crypt | the terraces with the cave under them, the ruined watchtower, the aqueduct (low road or high road), the cliff and its cave | the camp under the overhang |
   | Bridge | the open span, the great pylon, the fallen span, the guard post | the gantry scaffold, the lower walk, the rope walk between tower stumps | the toll house, the statue niche |
   | Rampart | the wall-walk between towers, the bastion, the inner court | the breach, the stairs, the crane | the watch room, the wall chapel |
+  | Well | the vaulted cistern hall with its spiked channel, the pipe gallery under a catwalk, the great round cistern | the sluice dam with its walled-up drain, the stepped basins down into the dark | the dry alcove |
+  | Hall | the statue gallery, the crypt under the broken floor | the library stacks with the reading room, the grand stair | the Keepers' chapel |
+
+  The Hall ends in the throne room, which seals behind you until the fight is won.
 
 - **No portals: the biomes are one place.** Each join is one authored piece that ends one biome and begins the next:
 
@@ -452,7 +456,7 @@ The user's verdict on the room-box layouts: the art looks good, but the layout i
   - The old biome's backdrop and terrain are held as a feathered frame and melt into the new biome's art over about a second.
   - A portcullis or grate closes behind you (`backGate`, slams once you are past).
   - The next biome is generated when the run starts, and its art is built a few milliseconds per frame while you play the current one (`Scene.prebuild` / `tick`, `drawTerrainSteps` yields between rows), so crossing does not stall.
-  - The purple exit arch is no longer drawn where a join exists. The well, shaft and hall still use room templates inside, but they start and end in joins.
+  - The purple exit arch is no longer drawn where a join exists.
 - **The chasm (Bridge).** Bridge pieces are open all the way down.
   - Falling in costs a heart and returns you to the last firm ground you stood on (`World.checkVoid`).
   - An enemy flung in is gone.
@@ -469,7 +473,7 @@ The user's verdict on the room-box layouts: the art looks good, but the layout i
 - **`tests/join-seam.mjs`:** around every swap point, the visible window (±27 x ±15 cells) must match cell for cell in both levels.
 - **`tests/e2e-joins.mjs`:** a real browser runs Yard → Hall across all five joins, each one carrying the hero on with no cut.
 - **By eye:** whole-level renders and in-game screenshots of every piece, which is how the floating crags, the shrine on the camp's roof and the dirt gatehouse floor were caught and fixed.
-- **Still to judge with a human playtest:** whether every seed reads as crafted. The well, shaft and hall interiors are still room templates, and they are next in line for the same treatment.
+- **Still to judge with a human playtest:** whether every seed reads as crafted. The Shaft's interior is still room templates and is next in line; the indoor caverns' ceilings are mostly flat and could use more shaping.
 
 ### 1.0 requirements (current view)
 1. M3 complete (above).
@@ -485,7 +489,7 @@ The user's verdict on the room-box layouts: the art looks good, but the layout i
 
 ### NEXT ACTIONABLE TASK
 On branch `tuesday`:
-0. Get a human playtest of the rebuilt terrain and joins. Then give the well, shaft and hall interiors the set-piece treatment: cistern halls, a true vertical shaft, and the keep's halls.
+0. Get a human playtest of the rebuilt terrain and joins. Then give the Shaft the set-piece treatment (vertical pieces joined by their passage openings), and shape the indoor ceilings more.
 1. Generate art for the other biomes, one at a time: the six prompts, the pipeline, then a check in the game.
 2. Start M4, world evolution:
    - Damage and light rising with depth inside each biome.
