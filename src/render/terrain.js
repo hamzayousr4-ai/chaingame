@@ -34,6 +34,20 @@ function voro(x, y, size, s) {
   return { d1, d2, id, cx, cy };
 }
 
+// Weathering, on top of each material (Dec 16, from the user's paint-over target):
+// ragged undersides and sides, chipped masonry tops, moss in the joints, ivy and
+// moss curtains under every overhang and down wall faces, loose stones.
+//   rag: [underside, sides, top] break-up depth in fine px; ivy: curtain colours
+//   (null: none), ivyP: how thick the curtains are; moss: joint moss colour
+const WEATHER = {
+  yard: { rag: [6, 3, 0.12], ivy: [[38, 54, 40], [52, 72, 48], [70, 92, 58]], ivyP: 0.7, moss: [58, 74, 50] },
+  bridge: { rag: [5, 3, 0.1], ivy: [[36, 56, 50], [52, 76, 64], [76, 104, 84]], ivyP: 0.68, moss: [54, 70, 62] },
+  well: { rag: [6, 3, 0.12], ivy: [[30, 52, 42], [42, 70, 54], [88, 130, 104]], ivyP: 0.75, moss: [50, 80, 60] },
+  shaft: { rag: [7, 3, 0.15], ivy: [[54, 40, 34], [70, 52, 42], [92, 72, 56]], ivyP: 0.35, moss: null },
+  rampart: { rag: [4, 2, 0.08], ivy: [[40, 50, 44], [54, 66, 54], [72, 86, 66]], ivyP: 0.55, moss: [62, 70, 60] },
+  hall: { rag: [3, 2, 0.04], ivy: null, ivyP: 0, moss: null },
+};
+
 export const MATS = {
   yard: { body: 'earth', pal: hx('#2a2026', '#33272c', '#3c2f33', '#46383a'), rock: hx('#4e4552', '#605564', '#7a6e7c', '#3a3240'),
     cap: 'grass', capPal: hx('#3f4a34', '#56603f', '#717a4c', '#2e3628'), under: 'roots', round: 6, erode: 0.35 },
@@ -44,7 +58,7 @@ export const MATS = {
   shaft: { body: 'strata', pal: hx('#2c241f', '#352b24', '#3f332a', '#4a3c30', '#251e1a'),
     cap: 'gravel', capPal: hx('#5e4e40', '#7a6650', '#4a3c30', '#94806a'), under: 'stalactite', round: 4, erode: 0.3 },
   rampart: { body: 'ashlar', bw: 34, bh: 15, pal: hx('#4a4052', '#54495d', '#5f5368', '#433a4b'), mortar: hx('#221c27')[0],
-    cap: 'flag', capPal: hx('#7a6c82', '#8e8096', '#a698ad', '#5a4e62'), under: 'chips', round: 2, erode: 0.08 },
+    cap: 'flag', capPal: hx('#5c5264', '#6a5f72', '#7c7084', '#463d4e'), under: 'chips', round: 2, erode: 0.08 },
   hall: { body: 'panel', bw: 40, bh: 22, pal: hx('#2e1c22', '#36222a', '#402830', '#24161b'), mortar: hx('#120a0d')[0],
     cap: 'marble', capPal: hx('#5e3a46', '#3a2430', '#a2707c', '#2a1820'), under: 'corbel', round: 1, erode: 0 },
 };
@@ -89,6 +103,7 @@ export function* drawTerrainSteps(canvas, L) {
   const add = (c, v) => [Math.max(0, Math.min(255, c[0] + v)), Math.max(0, Math.min(255, c[1] + v)), Math.max(0, Math.min(255, c[2] + v * 1.1))];
   const pick = (pal, t) => pal[Math.min(pal.length - 1, Math.floor(t * pal.length))];
   const s0 = (L.depth || 0) * 101 + 17;
+  const WX = WEATHER[L.biome] || WEATHER.rampart;
 
   // ---- 1. the body material, per fine pixel ----
   const body = (X, Y) => {
@@ -209,6 +224,20 @@ export function* drawTerrainSteps(canvas, L) {
         if (oS && oW && cornerOut(px, C - 1 - py)) continue;
         if (oS && oE && cornerOut(C - 1 - px, C - 1 - py)) continue;
       }
+      // weathering: undersides and sides break up raggedly (the walking line stays nearly true)
+      if (oS && C - 1 - py < Math.floor(vnoise(X / 4, cy * 7 + 3, s0 + 31) * WX.rag[0])) continue;
+      if (oW && !oN && px < Math.floor(vnoise(cx * 7 + 1, Y / 3, s0 + 32) * WX.rag[1])) continue;
+      if (oE && !oN && C - 1 - px < Math.floor(vnoise(cx * 7 + 2, Y / 3, s0 + 33) * WX.rag[1])) continue;
+      if (oN && py === 0 && h2(Math.floor(X / 2), cy, s0 + 34) < WX.rag[2]) continue;
+      // masonry tops are broken: whole blocks chipped down a few pixels, in steps
+      if (ch === 'M' && oN) { const blk = Math.floor((X + (cy % 2) * 7) / 14), cut = h2(blk, cy, s0 + 35) < 0.35 ? 2 + Math.floor(h2(blk, cy, s0 + 36) * 4) : 0; if (py < cut) continue; }
+      if (ch === 'M' && (oW || oE) && dep === 0) {
+        // ruined faces: whole stones missing from the edge, a course at a time
+        const r = (oW ? px : C - 1 - px), course = Math.floor(Y / 10);
+        const bite = h2(cx * 3 + (oW ? 1 : 2), course, s0 + 37) < 0.3 ? 4 + Math.floor(h2(cx, course, s0 + 53) * 6) : Math.floor(h2(cx, course, s0 + 54) * 2);
+        if (r < bite) continue;
+      }
+      if (ch === 'M' && oS && dep === 0) { const blk = Math.floor(X / 14); if (C - 1 - py < (h2(blk, cy, s0 + 55) < 0.3 ? 4 + Math.floor(h2(blk, cy, s0 + 56) * 5) : 0)) continue; }
       // organic biomes: the open faces are eroded and uneven
       if (M.erode && e === 0 && h2(X, Y, s0 + 11) < M.erode && !oN) continue;
       if (M.erode && oN && py === 0 && h2(Math.floor(X / 3), cy, s0 + 12) < M.erode * 0.5) continue;
@@ -218,9 +247,12 @@ export function* drawTerrainSteps(canvas, L) {
         const row = Math.floor(Y / 10), off = (row % 2) * 7, lx = (X + off) % 14, ly = Y % 10;
         c = lx === 0 || ly === 0 ? [34, 28, 40] : pierPal[Math.floor(h2(Math.floor((X + off) / 14), row, s0) * pierPal.length)];
         if (ly === 1 || lx === 1) c = add(c, 14); else if (ly === 9 || lx === 13) c = add(c, -10);
+        // weathered: chipped block corners, moss creeping along the joints near the air
+        if ((lx <= 1 || lx >= 12) && (ly <= 1 || ly >= 8) && h2(Math.floor((X + off) / 14), row, s0 + 38) < 0.4) c = [26, 21, 31];
+        if (WX.moss && (lx === 0 || ly === 0) && e < 10 && h2(X >> 1, Y >> 1, s0 + 39) < 0.55) c = WX.moss;
       } else c = body(X, Y);
       // volume: darker the deeper inside the rock
-      c = shade(c, 0.5 + 0.5 * Math.max(0, 1 - dist / 44));
+      c = shade(c, 0.36 + 0.64 * Math.max(0, 1 - dist / 40));
       // moonlight from the upper left: lit open-left faces, shadowed open-right faces
       if (oW && px === 0) c = add(c, 18); else if (oW && px === 1) c = add(c, 7);
       if (oE && px === C - 1) c = shade(c, 0.75);
@@ -231,6 +263,58 @@ export function* drawTerrainSteps(canvas, L) {
     }
     if (oN && M.cap !== 'art') capAbove(cx, cy);
     if (oS && M.under !== 'art') hangBelow(cx, cy);
+    if (oS && WX.ivy) curtain(cx, cy);
+    if (oN && (oW || oE) && WX.ivy && ch !== '=') faceVine(cx, cy, oW);
+    // ivy grows over the tops of built walls and pillars, outdoors and in the cisterns
+    if (ch === 'M' && oN && WX.moss && h2(cx, cy, s0 + 59) < 0.45) ivyMat(cx * C - 4, cy * C, C + 8, 18 + Math.floor(h2(cx, cy, s0 + 60) * 26));
+  }
+
+  // ivy and moss curtains under an overhang: clumps of strands, some long, some short
+  function curtain(cx, cy) {
+    if (at(cx, cy + 1) === ' ' || at(cx, cy) === '=') return;
+    const x0 = cx * C, y1 = cy * C + C - Math.floor(WX.rag[0] / 2);
+    if (vnoise(cx / 3, cy, s0 + 40) > WX.ivyP) return;                     // curtains come in patches
+    for (let px = 0; px < C; px++) {
+      const X = x0 + px;
+      if (h2(X, cy, s0 + 41) < 0.3) continue;
+      const len = 3 + Math.floor(h2(X, cy, s0 + 42) ** 2 * 28);
+      let xx = X;
+      for (let k = 0; k < len; k++) {
+        if (solidC(Math.floor(xx / C), Math.floor((y1 + k) / C))) break;
+        const col = k === len - 1 ? WX.ivy[2] : h2(xx, y1 + k, s0 + 43) < 0.3 ? WX.ivy[1] : WX.ivy[0];
+        set(xx, y1 + k, col);
+        if (k % 3 === 1 && h2(X, k, s0 + 44) < 0.6) {                    // a leaf: a little 2x2 blob, lit on top
+          const lx = xx + (h2(X, k, s0 + 45) < 0.5 ? -1 : 1);
+          set(lx, y1 + k, WX.ivy[2]); set(lx, y1 + k + 1, WX.ivy[1]); set(lx + (lx < xx ? -1 : 1), y1 + k + 1, WX.ivy[0]);
+        }
+        if (h2(X, k, s0 + 46) < 0.12) xx += h2(X, k, s0 + 47) < 0.5 ? -1 : 1;
+      }
+    }
+  }
+  // a mat of ivy over a wall face, thickest at the top, thinning out downward
+  function ivyMat(X0, Y0, w, h) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const X = X0 + x, Y = Y0 + y;
+      const k = vnoise(X / 6, Y / 5, s0 + 57) - y / h * 0.6;
+      if (k < 0.45) continue;
+      const cx = Math.floor(X / C), cy = Math.floor(Y / C);
+      if (!solidC(cx, cy)) continue;                                   // only on stone
+      const t = h2(X >> 1, Y >> 1, s0 + 58);
+      set(X, Y, t < 0.2 ? WX.ivy[2] : t < 0.6 ? WX.ivy[1] : WX.ivy[0]);
+    }
+  }
+  // ivy spilling over the top corner of a wall and down its face
+  function faceVine(cx, cy, west) {
+    if (h2(cx, cy, s0 + 48) > 0.5) return;
+    const X0 = west ? cx * C - 1 : cx * C + C, len = 10 + Math.floor(h2(cx, cy, s0 + 49) * 50);
+    let xx = X0;
+    for (let k = 0; k < len; k++) {
+      const Y = cy * C + 2 + k;
+      if (solidC(Math.floor(xx / C), Math.floor(Y / C)) && !solidC(Math.floor((xx + (west ? 1 : -1)) / C), Math.floor(Y / C))) break;
+      set(xx, Y, k % 5 === 0 ? WX.ivy[1] : WX.ivy[0]);
+      if (k % 3 === 1) set(xx + (west ? -1 : 1), Y, WX.ivy[h2(cx, k, s0 + 50) < 0.5 ? 1 : 2]);
+      if (h2(cx, k, s0 + 51) < 0.15) xx += west ? -1 : 1; else if (h2(cx, k, s0 + 52) < 0.1) xx += west ? 1 : -1;
+    }
   }
 
   function capPixel(c, X, Y, py, cx) {
