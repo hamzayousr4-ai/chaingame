@@ -10,6 +10,7 @@ import { RNG, hashSeed } from './rng.js';
 import { parseRoom, parsePiece, OPPOSITE, TILE, SOLID } from './room.js';
 import { ROOMS } from './rooms.js';
 import { PIECES } from './pieces.js';
+import { SHAFT_OK } from './shaft-pairs.js';
 import { GridMap, validateLevel } from './validate.js';
 
 // ---------- the world layout (fixed, hand-designed) ----------
@@ -17,7 +18,7 @@ export const BIOMES = [
   { id: 'yard', name: 'The Outer Yard', flow: 'R', len: [4, 5], tier: 1, branches: 1, outdoor: true, pieces: true },
   { id: 'bridge', name: 'The Broken Bridge', flow: 'R', len: [5, 5], tier: 2, branches: 1, outdoor: true, pieces: true, chasm: true },
   { id: 'well', name: 'The Well', flow: 'R', len: [4, 5], tier: 3, branches: 1, pieces: true },
-  { id: 'shaft', name: 'The Shaft', flow: 'U', len: [3, 4], tier: 3, branches: 0 },
+  { id: 'shaft', name: 'The Shaft', flow: 'U', len: [4, 4], tier: 3, branches: 0, pieces: true },
   { id: 'rampart', name: 'The Rampart', flow: 'R', len: [5, 5], tier: 4, branches: 1, outdoor: true, pieces: true },
   { id: 'hall', name: "The Keeper's Hall", flow: 'R', len: [4, 4], tier: 5, branches: 1, end: 'boss', pieces: true },
 ];
@@ -66,7 +67,42 @@ const RHYTHMS = {
   5: [['combat', 'traverse', 'rest', 'combat', 'traverse'], ['traverse', 'combat', 'traverse', 'rest', 'combat'],
     ['combat', 'traverse', 'combat', 'rest', 'traverse'], ['traverse', 'combat', 'rest', 'traverse', 'combat']],
 };
+// the Shaft: pieces stacked, each one's bottom opening under the last one's top
+const VRHYTHMS = [['traverse', 'combat', 'rest', 'traverse'], ['traverse', 'combat', 'traverse', 'rest'], ['combat', 'traverse', 'rest', 'traverse'],
+  ['traverse', 'combat', 'traverse', 'combat'], ['combat', 'traverse', 'combat', 'traverse']];
+function layoutVertical(B, rng) {
+  const types = ['start', ...rng.pick(VRHYTHMS), 'exit'];
+  // only pieces that are known to stack cleanly on the one below (tools/shaft_pairs.mjs)
+  const fits = (a, b) => !a || SHAFT_OK[a.id + '|' + b.id];
+  const seq = [], used = new Set();
+  const go = (i) => {
+    if (i === types.length) return true;
+    const cands = rng.shuffle(pool(B.id, types[i]).filter((t) => !used.has(baseId(t.id)) && (i === 0 || t.doors.some((d) => d.side === 'D')) && (i === types.length - 1 || t.doors.some((d) => d.side === 'U'))));
+    for (const t of cands) {
+      if (!fits(seq[i - 1], t)) continue;
+      seq.push(t); used.add(baseId(t.id));
+      if (go(i + 1)) return true;
+      seq.pop(); used.delete(baseId(t.id));
+    }
+    return false;
+  };
+  if (!go(0)) return null;
+  const placed = [];
+  let x = 0, y = 0;
+  seq.forEach((t, i) => {
+    if (i > 0) {
+      const p = placed[i - 1], up = p.t.doors.find((d) => d.side === 'U'), dn = t.doors.find((d) => d.side === 'D');
+      // openings of any width: line up their middles
+      x = p.x + Math.round(up.at + (up.w || 4) / 2 - dn.at - (dn.w || 4) / 2); y = p.y - t.H;
+      p.dOut = up;
+    }
+    placed.push({ t, x, y, W: t.W, H: t.H, dIn: i ? t.doors.find((d) => d.side === 'D') : null, dOut: null, type: types[i], main: true, idx: i });
+  });
+  return placed;
+}
+
 function layoutPieces(B, rng) {
+  if (B.flow === 'U') return layoutVertical(B, rng);
   const n = rng.int(B.len[0], B.len[1]);
   const types = ['start', ...rng.pick(RHYTHMS[n]), B.end === 'boss' ? 'boss' : 'exit'];
   const placed = [], used = new Set();
@@ -199,7 +235,7 @@ function compose(placed, B) {
   for (const p of placed) { if (p.dIn) used.add(p.dIn); if (p.dOut) used.add(p.dOut); if (p.parentDoor) used.add(p.parentDoor); }
   const doorCells = (p, d) => {
     const out = [];
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < (d.w || 4); k++) {
       if (d.side === 'L') out.push([p.gx, p.gy + d.at + k]);
       if (d.side === 'R') out.push([p.gx + p.W - 1, p.gy + d.at + k]);
       if (d.side === 'U') out.push([p.gx + d.at + k, p.gy]);
@@ -375,7 +411,7 @@ function build(B, biomeIndex, runSeed, placed, rng) {
     for (const p of placed) {
       info.rooms.push({ id: p.t.id, x: p.gx, y: p.gy, W: p.W, H: p.H, main: p.main });
       // where you stand as you come in (just outside the door, as the room lint measures it)
-      const entry = p.t.piece && p.t.sockets.L && p.idx > 0 ? { x: p.gx + 1, y: p.gy + p.t.sockets.L.floor - 1 } : p.dIn && (p.dIn.side === 'L' ? { x: p.gx - 2, y: p.gy + p.dIn.at + 3 } : p.dIn.side === 'R' ? { x: p.gx + p.W + 1, y: p.gy + p.dIn.at + 3 } : p.dIn.side === 'D' ? { x: p.gx + p.dIn.at + 1, y: p.gy + p.H + 1 } : { x: p.gx + p.dIn.at - 1, y: p.gy - 2 });
+      const entry = p.t.piece && p.t.sockets.L && p.idx > 0 ? { x: p.gx + 1, y: p.gy + p.t.sockets.L.floor - 1 } : p.t.piece && p.dIn ? { x: p.gx + p.dIn.at + 1, y: p.gy + p.H - 2 } : p.dIn && (p.dIn.side === 'L' ? { x: p.gx - 2, y: p.gy + p.dIn.at + 3 } : p.dIn.side === 'R' ? { x: p.gx + p.W + 1, y: p.gy + p.dIn.at + 3 } : p.dIn.side === 'D' ? { x: p.gx + p.dIn.at + 1, y: p.gy + p.H + 1 } : { x: p.gx + p.dIn.at - 1, y: p.gy - 2 });
       for (const m of p.t.marks) {
         const x = p.gx + m.x, y = p.gy + m.y;
         marks.push({ ...m, x, y, room: p });
@@ -397,7 +433,7 @@ function build(B, biomeIndex, runSeed, placed, rng) {
     for (const r of info.rings.filter((q) => q.piece)) { let k = 1; while (k <= 12 && !G.solid(r.x, r.y - k)) k++; if (k > 12) bad.push(`ring at ${r.x},${r.y} hangs from nothing`); }
     if (bad.length) return { problems: bad };
     const v = validateLevel(G, info);
-    if (!v.ok) return { problems: v.problems, g };
+    if (!v.ok) return { problems: v.problems, g, spawn: info.spawn };
     const level = toLevel(B, biomeIndex, runSeed, placed, g, W, H, G, marks, info, rng);
     level.join = joinInfo(placed, swap);
     return { level, g };
@@ -420,11 +456,14 @@ export function debugPieces(biomeId, ids) {
   if (seq.some((t) => !t)) return { problems: ['unknown piece'] };
   const placed = []; let x = 0, y = 0;
   seq.forEach((t, i) => {
-    if (i > 0) { const p = placed[i - 1]; x = p.x + p.W; y = p.y + p.t.sockets.R.floor - t.sockets.L.floor; }
-    placed.push({ t, x, y, W: t.W, H: t.H, dIn: null, dOut: null, type: i === 0 ? 'start' : i === seq.length - 1 ? (t.type === 'boss' ? 'boss' : 'exit') : t.type, main: true, idx: i });
+    if (i > 0 && B.flow === 'U') {
+      const p = placed[i - 1], up = p.t.doors.find((d) => d.side === 'U'), dn = t.doors.find((d) => d.side === 'D');
+      x = p.x + Math.round(up.at + (up.w || 4) / 2 - dn.at - (dn.w || 4) / 2); y = p.y - t.H; p.dOut = up;
+    } else if (i > 0) { const p = placed[i - 1]; x = p.x + p.W; y = p.y + p.t.sockets.R.floor - t.sockets.L.floor; }
+    placed.push({ t, x, y, W: t.W, H: t.H, dIn: B.flow === 'U' && i ? t.doors.find((d) => d.side === 'D') : null, dOut: null, type: i === 0 ? 'start' : i === seq.length - 1 ? (t.type === 'boss' ? 'boss' : 'exit') : t.type, main: true, idx: i });
   });
   const r = build(B, bi, 'DBG', placed, rng);
-  return { problems: r.problems || [], rows: (r.level ? r.level.grid.rows : r.g && r.g.map((q) => q.join(''))) };
+  return { problems: r.problems || [], spawn: r.spawn, rows: (r.level ? r.level.grid.rows : r.g && r.g.map((q) => q.join(''))) };
 }
 
 export function generateBiome(runSeed, biomeIndex) {
@@ -531,6 +570,8 @@ function toLevel(B, depth, runSeed, placed, g, W, H, G, marks, info, rng) {
       ? { id: p.t.id, type: p.type, x: p.gx * T, y: p.gy * T, w: p.W * T, h: p.H * T }
       : { id: p.t.id, type: p.type, x: (p.gx + 1) * T, y: (p.gy + 1) * T, w: (p.W - 2) * T, h: (p.H - 2) * T })),
     voidY: B.chasm ? (H - 3) * T : null,
+    // architecture in front of the playfield (silhouettes the hero passes behind)
+    fgShapes: placed.flatMap((p) => (p.t.fg || []).map(([x0, y0, x1, y1, kind]) => ({ x: (p.gx + x0) * T, y: (p.gy + y0) * T, w: (x1 - x0 + 1) * T, h: (y1 - y0 + 1) * T, kind }))),
     grid: { W, H, rows: g.map((r) => r.join('')) },
   };
 }

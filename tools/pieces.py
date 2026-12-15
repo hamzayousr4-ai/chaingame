@@ -22,6 +22,7 @@ class P:
         s.meta = meta
         s.g = [['.'] * W for _ in range(H)]
         s.fl = [None] * W
+        s.fg = []
 
     # ---- terrain ----
     def seg(s, x0, x1, row):
@@ -74,10 +75,128 @@ class P:
     def on(s, x, c):
         s.g[s.top(x) - 1][x] = c
         return s
+    def low(s, x, c):
+        # stand c on the lowest floor of column x
+        for y in range(s.H - 2, 0, -1):
+            if s.g[y][x] not in '#M-=x' and s.g[y + 1][x] in '#M-=x':
+                s.g[y][x] = c; return s
+        raise SystemExit(f'{s.id}: no floor at {x}')
+
     def mirror(s):
         s.g = [list(reversed(r)) for r in s.g]
         s.edges = {'L': s.edges['R'], 'R': s.edges['L']}
+        s.fg = [[s.W - 1 - x1, y0, s.W - 1 - x0, y1, k] for x0, y0, x1, y1, k in s.fg]
         s.id += '~m'
+        return s
+
+    # ---- the terrain and architecture kit ----
+    def _rng(s, salt=0):
+        h = 2166136261
+        for ch in s.id.replace('~m', '').split('@')[0] + str(salt):     # both halves of a join alike
+            h = ((h ^ ord(ch)) * 16777619) & 0xffffffff
+        state = [h or 1]
+        def r():
+            state[0] = (state[0] * 1103515245 + 12345) & 0x7fffffff
+            return state[0] / 0x7fffffff
+        return r
+
+    def surface(s, x):
+        # the walkable top of column x: a solid cell with open space above it
+        for y in range(1, s.H):
+            if s.g[y][x] in '#M-=x' and s.g[y - 1][x] not in '#M-=x': return y
+        return None
+
+    def rough(s, x0=None, x1=None, salt=0, edge=4, amp=2):
+        # Uneven ground: the surface heaves and sinks by up to `amp` cells in
+        # short stretches, ramping one cell per column so it stays walkable.
+        # Never at the joins (the first and last few columns), never under or
+        # beside anything placed on the ground.
+        r = s._rng(salt)
+        x0 = edge if x0 is None else max(edge, x0)
+        x1 = s.W - 1 - edge if x1 is None else min(s.W - 1 - edge, x1)
+        target, x = [], x0
+        while x <= x1:
+            n = 3 + int(r() * 6)
+            o = int(r() * (2 * amp + 1)) - amp if r() < 0.85 else 0
+            target += [o] * n; x += n
+        target = target[:x1 - x0 + 1]
+        # ramps: at most one cell of change from column to column, and back to 0 at both ends
+        prof = [0] * len(target)
+        for i in range(len(target)):
+            prev = prof[i - 1] if i else 0
+            prof[i] = prev + max(-1, min(1, target[i] - prev))
+        for i in range(len(prof) - 1, -1, -1):
+            nxt = prof[i + 1] if i + 1 < len(prof) else 0
+            if abs(prof[i] - nxt) > 1: prof[i] = nxt + (1 if prof[i] > nxt else -1)
+        for i, o in enumerate(prof):
+            k = x0 + i
+            t = s.surface(k)
+            if t is None or o == 0 or s.g[t][k] != '#' or s.g[t - 1][k] != '.': continue
+            near = [s.g[y][j] for j in range(max(0, k - 2), min(s.W, k + 3)) for y in (t - 1, t - 2) if y >= 0]
+            if any(c not in '.#M-=x,;' for c in near): continue
+            if o > 0:
+                if t - o - 5 < 0 or not all(s.g[t - j][k] == '.' for j in range(1, o + 6)): continue
+                for j in range(1, o + 1): s.g[t - j][k] = '#'
+            else:
+                d = -o
+                if t + d >= s.H or not all(s.g[t + j][k] == '#' for j in range(0, d + 1)): continue
+                for j in range(0, d): s.g[t + j][k] = '.'
+        return s
+
+    def mound(s, xc, w, h, c='#'):
+        # a rubble heap: a rounded hump of fallen stone on the ground
+        for k in range(-w // 2, w // 2 + 1):
+            x = xc + k
+            if x < 1 or x >= s.W - 1: continue
+            hh = round(h * (1 - (2 * k / max(1, w)) ** 2))
+            t = s.surface(x)
+            if t is None: continue
+            for y in range(t - hh, t): s.g[y][x] = c
+        return s
+
+    def stairs(s, x0, floor, n, w=3, h=2, dir=1, gaps=(), c='M'):
+        # a stone stair of n steps (w wide, h high), some steps missing (gaps)
+        for i in range(n):
+            if i in gaps: continue
+            xa = x0 + dir * i * w
+            for x in range(min(xa, xa + dir * (w - 1)), max(xa, xa + dir * (w - 1)) + 1):
+                s.rect(x, floor - (i + 1) * h, x, floor - 1, c)
+        return s
+
+    def ceiling(s, x0, x1, salt=0, clear=5, edge=3, c='#'):
+        # Shape a flat ceiling: stone hanging down one to three cells and
+        # recesses cut up into it, in short stretches, keeping at least
+        # `clear` cells of headroom over the floor below.
+        r = s._rng(salt + 7)
+        x0, x1 = max(edge, x0), min(s.W - 1 - edge, x1)
+        x = x0
+        while x <= x1:
+            n = 2 + int(r() * 4)
+            d = int(r() * 6) - 2          # -2..-1: cut up, 0: leave, 1..3: hang down
+            for k in range(x, min(x1 + 1, x + n)):
+                for f in range(s.H - 1, 1, -1):
+                    if not (s.g[f][k] in '#M-=x' and s.g[f - 1][k] not in '#M-=x'): continue
+                    top = f - 1
+                    while top > 0 and s.g[top][k] not in '#M-=x': top -= 1
+                    if top <= 0 or s.g[top][k] not in '#M': continue
+                    if d < 0:
+                        for j in range(0, -d):
+                            if top - j - 1 > 0 and s.g[top - j - 1][k] in '#M': s.g[top - j][k] = s.g[top + 1][k] if s.g[top + 1][k] in ',;' else '.'
+                    elif d > 0:
+                        # headroom over the highest floor nearby (you jump up onto it here)
+                        fe = f
+                        for kk in range(max(0, k - 3), min(s.W, k + 4)):
+                            for yy in range(top + 1, f + 1):
+                                if s.g[yy][kk] in '#M-=x' and s.g[yy - 1][kk] not in '#M-=x': fe = min(fe, yy); break
+                        for j in range(1, d + 1):
+                            if fe - (top + j) >= clear + 1 and s.g[top + j][k] in '.,;': s.g[top + j][k] = c
+                    break
+            x += n
+        return s
+
+    def fgshape(s, x0, y0, x1, y1, kind='wall'):
+        # architecture in FRONT of the playfield (drawn over the hero, never solid)
+        s.fg.append([x0, y0, x1, y1, kind])
         return s
 
     def rock(s, c='#'):
@@ -109,18 +228,29 @@ class P:
         s.check()
         rows = ',\n      '.join(json.dumps(''.join(r)) for r in s.g)
         meta = {'type': s.type, 'biomes': s.biomes, 'piece': True, 'edges': s.edges, **s.meta}
+        if s.fg: meta['fg'] = s.fg
         m = ', '.join(f'{k}: {json.dumps(v)}' for k, v in meta.items())
         return f"  {{ id: {json.dumps(s.id)}, {m},\n    rows: [\n      {rows},\n    ] }}"
 
 pieces = []
 
+EXTRA = {}
+def extra(name):
+    def deco(f): EXTRA[name] = f; return f
+    return deco
+
+def build(fn, v):
+    p = fn(*v) if isinstance(v, tuple) else fn(v)
+    base = fn.__name__
+    if base in EXTRA: EXTRA[base](p, v)
+    # then the whole open-air surface, wherever it is still flat
+    if p.type not in ('start', 'exit') and any(b in p.biomes for b in ('yard', 'bridge', 'rampart')): p.rough(salt=9, amp=1)
+    return p
+
 def emit(fn, variants, mirror=True):
     for v in variants:
-        p = fn(*v) if isinstance(v, tuple) else fn(v)
-        pieces.append(p)
-        if mirror:
-            q = fn(*v) if isinstance(v, tuple) else fn(v)
-            pieces.append(q.mirror())
+        pieces.append(build(fn, v))
+        if mirror: pieces.append(build(fn, v).mirror())
 
 YARD = ['yard']
 
@@ -461,7 +591,7 @@ def bridge_fallen(v):
         t = D + drop - round((x - 40) * drop / 15); p.rect(x, t, x, t + 2)
     p.rect(33, D + drop + 3, 38, p.H - 1)                       # the pier it came to rest on
     p.on(22, 'e').on(36, 'E' if v == 0 else 'e').on(50, 'e')
-    p.at(36, 12, 'a')
+    p.at(29, 16, 'a')
     p.on(4, 'r').on(66, 'r')
     return p
 
@@ -678,7 +808,7 @@ def well_pipes(v):
     for x in (12, 24, 36, 48): p.at(x, 8, 'p')
     p.at(50, 13, '$')
     p.on(20, 'e').at(38, 13, 'e').on(44, 'e')
-    p.at(30, 11, 'a')
+    p.at(30, 18, 'a')
     return p
 
 def well_sluice(v):
@@ -835,6 +965,160 @@ def hall_throne(v):
     p.at(58, 19, 'T').at(12, 5, 'b').at(30, 5, 'L').at(50, 5, 'b').at(40, 5, 'L')
     return p
 
+# ===================== THE SHAFT (vertical) =====================
+# The climb out of the cisterns: a shaft through the rock, braced with timber.
+# Pieces stack: each one's bottom opening sits under the last one's top.
+SHAFT = ['shaft']
+
+def shaft_base(id, W, H, type, bottom, top, bw=10, tw=10, bulge=3):
+    # the shaft through the rock: walls ragged, bulging out and pinching in as
+    # it climbs, open wide at the bottom and the top so pieces run into each other
+    p = P(id, W, H, type, SHAFT, L='wall', R='wall', vertical=True).rock()
+    r = p._rng(5)
+    import math
+    ph = r() * 6.28
+    for y in range(1, H - 1):
+        b = int(bulge * (0.5 + 0.5 * math.sin(y / 7 + ph)))
+        a = 3 + int(r() * 2) + (bulge - b) // 2; bb = W - 4 - int(r() * 2) - (bulge - b) // 2
+        p.air(a, y, bb, y)
+    p.cave(bottom, H - 1, bottom + bw - 1, H - 1)                # wide openings: the shaft runs on
+    p.cave(top, 0, top + tw - 1, 0)
+    return p
+
+def zigzag(p, y0, y1, left, right, c='=', step=5):
+    # ledges up the shaft, braced against one wall then the other
+    for i, y in enumerate(range(y0, y1 - 1, -step)):
+        a, b = left if i % 2 == 0 else right
+        p.plat(a, b, y, c)
+    return p
+
+def ascent(p, top, y_from, left, right, c='=', last=None):
+    # the way up to the opening at `top`: a landing under it at row 4, and
+    # ledges every five rows below it, alternating walls, clear of the landing
+    p.plat(top - 2, top + 5, 4, last or c)
+    y, i = 9, 0
+    while y <= y_from:
+        a, b = left if i % 2 == 0 else right
+        p.plat(a, b, y, c)
+        y += 5; i += 1
+    return p
+
+def shaft_scaffold(v):
+    # Timber scaffolding zigzags up the shaft. A ring on the crossbeam is the
+    # fast way up the middle; a cracked seam in the wall hides a relic.
+    W, H = 34, 44
+    p = shaft_base(f'shaft_scaffold{v}', W, H, 'traverse', 11, 12)
+    ascent(p, 15, 39, (4, 12), (19, 27))
+    p.at(17, 10, 'o')                                            # a ring under the landing
+    p.air(30, 24, 32, 26).back(30, 24, 32, 26)
+    for y in (24, 25, 26): p.at(29, y, 'x')
+    p.at(31, 26, '$')
+    p.at(16, 29, 'a').at(16, 11, 'a')
+    return p
+
+def shaft_bell(v):
+    # The bell chamber: the shaft widens round the great bell that rang for every
+    # Keeper who climbed. Fight on the galleries round its walls.
+    W, H = 46, 40
+    p = shaft_base(f'shaft_bell{v}', W, H, 'combat', 17, 18)
+    p.air(3, 8, W - 4, 30)                                       # the chamber
+    p.plat(3, 14, 31).plat(W - 15, W - 4, 31)                    # its floor, broken in the middle
+    p.plat(3, 12, 25).plat(W - 13, W - 4, 25)                    # the lower galleries
+    p.plat(3, 8, 19).plat(W - 9, W - 4, 19)                      # the upper galleries, set back
+    p.plat(15, 30, 13, 'M')                                      # the bell frame
+    p.at(22, 14, 'h').at(23, 14, 'h')
+    p.at(22, 17, 'o')
+    p.plat(18, 27, 6)                                            # under the way on
+    p.plat(17, 20, 35).plat(25, 28, 35)                          # steps up from below
+    p.at(6, 18, 'e').at(W - 7, 18, 'e').at(10, 30, 'e')
+    p.at(30, 22, 'a')
+    p.at(5, 24, '?') if v == 0 else p.at(W - 6, 24, '?')
+    return p
+
+def shaft_collapse(v):
+    # A fall of beams has jammed across the shaft at every angle: climb the
+    # wreck. Loose rubble on the beams.
+    W, H = 36, 46
+    p = shaft_base(f'shaft_collapse{v}', W, H, 'traverse', 13, 12)
+    beams = [(5, 14, 41), (18, 29, 37), (8, 16, 32), (20, 30, 28), (6, 15, 23), (17, 27, 19), (7, 16, 14), (19, 28, 10)]
+    for a, b, y in beams:
+        p.plat(a, b, y, '=')
+    p.plat(13, 20, 4)
+    p.at(24, 24, 'o')
+    p.at(11, 22, 'r').at(24, 27, 'r')
+    p.at(12, 35, 'a').at(24, 15, 'a')
+    return p
+
+def shaft_gallery(v):
+    # A mining gallery breaks off the shaft halfway up: the fight spills into
+    # it, and its far end keeps an old tool cache.
+    W, H = 50, 42
+    p = shaft_base(f'shaft_gallery{v}', W, H, 'combat', 4, 5, tw=8)
+    p.air(3, 3, 16, 40)
+    for x in range(17, W): p.at(x, 0, '#')
+    p.air(14, 18, W - 3, 24)                                     # the gallery
+    p.rect(14, 25, W - 3, 25)
+    zigzag(p, 36, 27, (3, 8), (10, 15))
+    p.plat(8, 15, 4).plat(3, 6, 9).plat(11, 15, 14).plat(3, 8, 19)
+    p.at(W - 6, 24, '$').at(W - 9, 24, 'c')
+    p.at(26, 24, 'e').at(38, 24, 'E')
+    p.at(30, 20, 'a')
+    return p
+
+def shaft_ledge(v):
+    # A dry ledge cut into the shaft wall: a shrine and a lamp, a breath.
+    W, H = 34, 30
+    p = shaft_base(f'shaft_ledge{v}', W, H, 'rest', 11, 12)
+    ascent(p, 15, 25, (4, 11), (18, 25))
+    p.air(W - 7, 14, W - 2, 18)                                  # the ledge cut into the wall
+    p.rect(W - 7, 19, W - 2, 19)
+    p.at(W - 4, 18, 'S').at(W - 6, 18, 'n').at(W - 3, 18, '?')
+    p.at(W - 5, 14, 'L')
+    return p
+
+def shaft_chimney(v):
+    # The shaft pinches to a chimney: climb it wall to wall on narrow footholds,
+    # past a ring set in the rock where it widens again.
+    W, H = 30, 46
+    p = shaft_base(f'shaft_chimney{v}', W, H, 'traverse', 10, 10, bulge=6)
+    for i, y in enumerate(range(40, 8, -5)):
+        if i % 2 == 0: p.plat(4, 9, y)
+        else: p.plat(17, 23, y)
+    p.plat(11, 19, 4)
+    p.at(15, 12, 'o')
+    p.at(20, 30, 'a')
+    return p
+
+def shaft_lift(v):
+    # The old lift: its cage platform hangs jammed on its chains mid-shaft, the
+    # winch beam above. Climb to it, ride nothing, climb on.
+    W, H = 40, 44
+    p = shaft_base(f'shaft_lift{v}', W, H, 'traverse', 15, 15)
+    p.plat(6, 14, 7, '=').plat(25, 33, 7, '=')                   # the winch beam, broken through
+    p.plat(14, 25, 24, '=')                                      # the jammed cage floor
+    for x in (14, 25): p.at(x, 8, 'h')
+    for a, b, y in [(4, 10, 39), (13, 19, 34), (4, 10, 29), (28, 35, 19), (17, 23, 14), (16, 23, 11)]: p.plat(a, b, y)
+    p.plat(6, 13, 4)
+    p.at(20, 16, 'o').at(18, 23, '$')
+    p.at(30, 26, 'a').at(10, 20, 'a')
+    return p
+
+def shaft_cavern(v):
+    # A natural cavern opens off the shaft: you climb out onto its floor of
+    # fallen rock, fight under the stalactites, and climb on up its far wall.
+    W, H = 54, 36
+    p = shaft_base(f'shaft_cavern{v}', W, H, 'combat', 6, 36, bulge=2)
+    p.air(3, 8, W - 4, H - 2)
+    for x0 in range(8, W - 6, 7): p.rect(x0, 8, x0 + 1, 9 + (x0 % 3))   # stalactites
+    p.mound(26, 11, 2).mound(41, 7, 1)
+    for i, y in enumerate(range(H - 6, 4, -5)):
+        if i % 2 == 0: p.plat(W - 12, W - 6, y)
+        else: p.plat(W - 22, W - 15, y)
+    p.low(22, 'e').low(33, 'e').low(29, 'E')
+    p.at(30, 18, 'a')
+    p.low(5, '?')
+    return p
+
 # ===================== THE JOINS (no portals) =====================
 # Each join is one authored piece that ends one biome and begins the next. The
 # same piece sits in both levels; you cross from one to the other at Z, deep
@@ -857,6 +1141,9 @@ def gatehouse(p, role):
     p.back(10, 18, 73, 23)
     for x in range(10, 74, 3): p.at(x, 1, 'M')
     p.rect(10, 0, 13, 1, 'M').rect(70, 0, 73, 1, 'M')                     # corner turrets
+    p.rect(20, 22, 27, 23, 'M').rect(22, 21, 25, 21, 'M')        # a fallen block of the vault
+    p.rect(56, 22, 61, 23, 'M')                                  # and the old guard step
+    p.ceiling(12, 71, salt=3, clear=5, c='M')
     for x in (18, 30, 54, 66): p.at(x, 18, 'L')
     for x in (24, 48, 60): p.at(x, 18, 'b')
     p.at(42, 20, 'Z')
@@ -926,6 +1213,9 @@ def hall_gate(p, role):
     p.rect(12, 0, W - 1, 21, 'M')
     p.back(12, 14, W - 1, 19)
     p.rect(W - 1, 14, W - 1, 15, 'M')                                 # door height on the far side
+    p.rect(24, 18, 31, 19, 'M').rect(26, 17, 29, 17, 'M')        # a toppled statue base
+    p.rect(62, 18, 69, 19, 'M')                                  # the steps up to the inner door
+    p.ceiling(14, W - 4, salt=4, clear=5, c='M')
     for x in (22, 36, 60, 74): p.at(x, 14, 'L')
     for x in (29, 53, 67): p.at(x, 14, 'b')
     p.at(48, 18, 'Z')
@@ -938,6 +1228,213 @@ JOINS += join('wellhouse', 'bridge', 'well', 62, 58, 'open', 'pass', 'y', [24, 2
 JOINS += join('cistern', 'well', 'shaft', 58, 51, 'pass', 'wall', 'y-', [0, 46, 1, 4], cistern_climb)
 JOINS += join('towerstair', 'shaft', 'rampart', 58, 56, 'wall', 'open', 'y-', [26, 55, 4, 1], tower_stair)
 JOINS += join('hallgate', 'rampart', 'hall', 88, 26, 'open', 'pass', 'x', [42, 14, 1, 6], hall_gate)
+
+# ===================== ARCHITECTURE PASS (Dec 16) =====================
+# Each piece's terrain and architecture, refined: uneven ground, rubble, broken
+# stairs, ruined arches whose lintels carry chain rings, hoists between towers,
+# raised battlements, shaped ceilings and foreground silhouettes. Applied after
+# the piece's own layout (and before mirroring), so both faces get it.
+
+def ruin_arch(p, x0, x1, top, legs_to, ring=None):
+    # a ruined arch over the path: its legs stand behind (background masonry,
+    # not solid), its lintel is real stone, and a ring hangs from it
+    p.back(x0, top + 2, x0 + 1, legs_to).back(x1 - 1, top + 2, x1, legs_to)
+    p.rect(x0, top, x1, top + 1, 'M')
+    p.rect(x0 + 2, top + 2, x0 + 2, top + 2, 'M').rect(x1 - 2, top + 2, x1 - 2, top + 2, 'M')
+    if ring: p.at(ring[0], ring[1], 'o')
+    return p
+
+@extra('yard_wake')
+def _(p, v):
+    p.rough(20, 44)
+    ruin_arch(p, 30, 41, 11, 22, ring=(36, 15))
+    p.mound(45, 5, 1)
+
+@extra('yard_bowl')
+def _(p, v):
+    p.rough(14, 44)
+    p.fgshape(0, 22, 4, 29, 'rock')
+
+@extra('yard_terraces')
+def _(p, v):
+    p.rough(26, 33).rough(40, 55)
+    ruin_arch(p, 31, 42, 6, 13, ring=(36, 9))
+
+@extra('yard_moat')
+def _(p, v):
+    p.rough(0, 15).rough(55, 67)
+    a, b = (18, 46) if v == 0 else (16, 44)
+    ruin_arch(p, a - 3, b + 3, 9, 19, ring=None)
+    for x in ((20, 32, 44) if v == 0 else (18, 29, 42)): p.at(x, 13, 'o')
+    p.fgshape(60, 22, 62, 31, 'pillar')
+
+@extra('yard_tower')
+def _(p, v):
+    p.rough(0, 16).rough(33, 51)
+    p.mound(10, 7, 2).mound(44, 5, 1)
+
+@extra('yard_camp')
+def _(p, v):
+    p.rough(0, 12).rough(41, 45)
+
+@extra('yard_chapel')
+def _(p, v):
+    p.rough(0, 12).rough(58, 71)
+    p.plat(48, 54, 13, '=')
+    p.at(22, 17, 'o').at(50, 17, 'o')
+    p.fgshape(9, 3, 13, 23, 'pillar')
+
+@extra('yard_aqueduct')
+def _(p, v):
+    p.rough(26, 70, salt=3)
+    p.fgshape(0, 31, 6, 37, 'rock')
+
+@extra('yard_graves')
+def _(p, v):
+    p.rough(0, 9).rough(52, 65)
+    p.mound(8, 5, 1)
+
+@extra('yard_cliff')
+def _(p, v):
+    p.rough(0, 8).rough(30, 59, salt=2)
+    p.fgshape(0, 36, 5, 41, 'rock')
+
+@extra('bridge_span')
+def _(p, v):
+    p.rough(2, 22).rough(32, 61, salt=1)
+    a, b = (24, 32) if v == 0 else (22, 31)
+    ruin_arch(p, a - 2, b + 2, 8, 19, ring=((a + b) // 2, 12))
+    p.mound(10, 5, 1)
+
+@extra('bridge_pylon')
+def _(p, v):
+    p.rough(2, 22).rough(38, 45)
+    ruin_arch(p, 21, 38, 5, 16, ring=(26, 9))
+
+@extra('bridge_fallen')
+def _(p, v):
+    ruin_arch(p, 22, 50, 10, 19, ring=(36, 15))
+
+@extra('bridge_guard')
+def _(p, v):
+    p.rough(2, 24).rough(41, 63)
+
+@extra('bridge_highway')
+def _(p, v):
+    p.rough(2, 15).rough(57, 67)
+
+@extra('bridge_niche')
+def _(p, v):
+    p.rough(2, 15).rough(31, 43)
+
+@extra('bridge_scaffold')
+def _(p, v):
+    p.rough(2, 9).rough(63, 69)
+
+@extra('bridge_lower')
+def _(p, v):
+    p.rough(2, 12).rough(60, 71)
+
+def hoist(p, x_from, x_to, row, ring_dy=5):
+    # a hoist beam jutting from a tower top, a ring hanging under its end
+    a, b = min(x_from, x_to), max(x_from, x_to)
+    p.plat(a, b, row, '=')
+    p.at(x_to, row + ring_dy, 'o')
+
+@extra('ramp_walk')
+def _(p, v):
+    p.rough(28, 45).rough(57, 66)
+    hoist(p, 26, 30, 7)
+    hoist(p, 47, 43, 5, 6)
+    # a raised battlement between the towers: an upper route
+    p.stairs(30, 20, 3, 1, 2).stairs(45, 20, 3, 1, 2, dir=-1)
+    p.rect(33, 14, 42, 15, 'M')
+
+@extra('ramp_bastion')
+def _(p, v):
+    p.rough(14, 24).rough(39, 49)
+
+@extra('ramp_breach')
+def _(p, v):
+    p.rough(18, 39, salt=1)
+    p.mound(30, 9, 1)
+
+@extra('ramp_stairs')
+def _(p, v):
+    p.rough(36, 52)
+    ruin_arch(p, 26, 37, 3, 17, ring=(31, 7))
+
+@extra('ramp_court')
+def _(p, v):
+    p.rough(15, 56)
+    hoist(p, 14, 19, 14)
+
+@extra('ramp_crane')
+def _(p, v):
+    p.rough(56, 66)
+
+@extra('ramp_watch')
+def _(p, v):
+    p.rough(0, 8).rough(33, 41)
+
+@extra('ramp_chapel')
+def _(p, v):
+    p.rough(0, 7).rough(36, 43)
+
+for name in ('well_sluice', 'well_drop', 'well_rest', 'hall_chapel'):
+    def mk(name):
+        def f(p, v):
+            p.ceiling(0, p.W - 1, salt=1).ceiling(0, p.W - 1, salt=11, clear=6)
+            p.rough(salt=2)
+        return f
+    EXTRA[name] = mk(name)
+
+# ---- chain anchors and upper routes indoors ----
+def _indoor(p):
+    p.ceiling(0, p.W - 1, salt=1).ceiling(0, p.W - 1, salt=11, clear=6)
+    p.rough(salt=2)
+
+@extra('well_hall')
+def _(p, v):
+    _indoor(p)
+    for x in (12, 54): p.at(x, 12, 'o')
+
+@extra('well_cistern')
+def _(p, v):
+    _indoor(p)
+    p.at(20, 11, 'o').at(44, 11, 'o')
+
+@extra('well_pipes')
+def _(p, v):
+    _indoor(p)
+    p.at(18, 10, 'o').at(42, 10, 'o')
+
+@extra('hall_gallery')
+def _(p, v):
+    # balconies over the gallery: an upper route, the rings to swing between them
+    p.plat(8, 16, 13, 'M').plat(W_ := p.W - 17, p.W - 9, 13, 'M')
+    p.plat(3, 6, 17, 'M').plat(p.W - 7, p.W - 4, 17, 'M')
+    _indoor(p)
+    p.at(26, 11, 'o').at(p.W - 27, 11, 'o')
+
+@extra('hall_stair')
+def _(p, v):
+    _indoor(p)
+    p.at(20, 10, 'o')
+
+@extra('hall_crypt')
+def _(p, v):
+    _indoor(p)
+    p.at(24, 11, 'o').at(37, 11, 'o')
+
+@extra('hall_library')
+def _(p, v):
+    _indoor(p)
+    p.at(14, 9, 'o').at(46, 9, 'o')
+
+@extra('bridge_house')
+def _(p, v):
+    p.rough(2, 12).rough(33, 43)
 
 emit(yard_wake, [0, 1], mirror=False)
 emit(yard_bowl, [0, 1])
@@ -978,6 +1475,13 @@ emit(hall_crypt, [0])
 emit(hall_stair, [0])
 emit(hall_chapel, [0], mirror=False)
 emit(hall_throne, [0], mirror=False)
+emit(shaft_scaffold, [0])
+emit(shaft_bell, [0, 1])
+emit(shaft_collapse, [0])
+emit(shaft_gallery, [0])
+emit(shaft_ledge, [0])
+emit(shaft_chimney, [0])
+emit(shaft_cavern, [0, 1])
 pieces += JOINS
 
 out = sys.argv[1] if len(sys.argv) > 1 else 'src/gen/pieces.js'

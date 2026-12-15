@@ -69,13 +69,16 @@ export class Layers {
     const P = this.look, r = this.rnd;
     // sky: dithered bands from deep violet at the top to a lighter horizon, a moon and stars
     const sky = mk(FW + 64, FH), g = sky.getContext('2d');
+    const hexRgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    const SK = P.sky.map(hexRgb), id = g.createImageData(sky.width, FH), D = id.data;
     for (let y = 0; y < FH; y++) {
       const t = Math.min(0.999, y / (FH * 0.85)) * (P.sky.length - 1), i = Math.floor(t), f = t - i;
       for (let x = 0; x < sky.width; x++) {
-        g.fillStyle = f > BAYER[(y & 3) * 4 + (x & 3)] / 16 ? P.sky[Math.min(P.sky.length - 1, i + 1)] : P.sky[i];
-        g.fillRect(x, y, 1, 1);
+        const c = f > BAYER[(y & 3) * 4 + (x & 3)] / 16 ? SK[Math.min(SK.length - 1, i + 1)] : SK[i], k = (y * sky.width + x) * 4;
+        D[k] = c[0]; D[k + 1] = c[1]; D[k + 2] = c[2]; D[k + 3] = 255;
       }
     }
+    g.putImageData(id, 0, 0);
     for (let i = 0; i < 70; i++) { g.fillStyle = r() < 0.2 ? '#cfc6dc' : '#7d7392'; g.fillRect(Math.floor(r() * sky.width), Math.floor(r() * FH * 0.55), 1, 1); }
     const mx = 470, my = 74, mr = 30;
     for (let y = -mr; y <= mr; y++) for (let x = -mr; x <= mr; x++) {
@@ -105,13 +108,16 @@ export class Layers {
   buildOutdoorArt() {
     const { man, img } = this.art;
     const sky = mk(FW + 64, FH), g = sky.getContext('2d'), st = man.sky.stops;
+    // written straight into the pixels (one fillRect per pixel took a quarter of a second)
+    const id = g.createImageData(sky.width, FH), D = id.data;
     for (let y = 0; y < FH; y++) {
       const t = (y / (FH - 1)) * (st.length - 1), i = Math.min(st.length - 2, Math.floor(t)), f = t - i;
       for (let x = 0; x < sky.width; x++) {
-        const c = f > BAYER[(y & 3) * 4 + (x & 3)] / 16 ? st[i + 1] : st[i];
-        g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; g.fillRect(x, y, 1, 1);
+        const c = f > BAYER[(y & 3) * 4 + (x & 3)] / 16 ? st[i + 1] : st[i], k = (y * sky.width + x) * 4;
+        D[k] = c[0]; D[k + 1] = c[1]; D[k + 2] = c[2]; D[k + 3] = 255;
       }
     }
+    g.putImageData(id, 0, 0);
     g.drawImage(img[man.sky.overlay], 0, 0);
     this.sky = sky;
     // atmospheric depth: the further the layer, the more it takes on the horizon's colour

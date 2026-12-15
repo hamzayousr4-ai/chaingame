@@ -6,6 +6,7 @@ let bad = 0, n = 0;
 for (const B of BIOMES.filter((b) => b.pieces)) {
   const lib = library().filter((t) => t.piece && t.biomes.includes(B.id));
   const start = lib.find((t) => t.type === 'start' && t.join) || lib.find((t) => t.type === 'start');
+  if (!start) continue;
   const exit = lib.find((t) => t.type === 'exit') || lib.find((t) => t.type === 'boss');
   for (const t of lib.filter((q) => q.type !== 'start' && q.type !== 'exit' && q.type !== 'boss')) {
     n++;

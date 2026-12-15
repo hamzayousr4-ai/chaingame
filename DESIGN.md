@@ -475,6 +475,64 @@ The user's verdict on the room-box layouts: the art looks good, but the layout i
 - **By eye:** whole-level renders and in-game screenshots of every piece, which is how the floating crags, the shrine on the camp's roof and the dirt gatehouse floor were caught and fixed.
 - **Still to judge with a human playtest:** whether every seed reads as crafted. The Shaft's interior is still room templates and is next in line; the indoor caverns' ceilings are mostly flat and could use more shaping.
 
+### M3c. Environmental and level design renovation (Dec 16, user brief)
+The brief: make the levels feel like an enormous, decaying castle, built from architecture rather than flat floors and rectangular platforms. Improve the layouts themselves, not just their looks.
+
+**1. Audit: why it still read as a platformer.** Measured with `tests/layout-metrics.mjs` (8 seeds per biome, see the table below):
+- **Long flat strips:** 61–76% of all standing ground lay in level runs of 16+ cells. The longest runs were about 100 cells, roughly 2.5 screens (the join tunnels and flat piece floors).
+- **Almost no chain anchors:** 0.2–0.8 rings per 100 columns outside the Shaft. The chain, the core verb, had nothing to use in the architecture.
+- **Flat indoor ceilings:** 69% of Well ceilings and 85% of Hall ceilings were in level runs. Carved rectangles read as boxes.
+- **One route:** the Hall had alternative routes in 8% of columns.
+- **The Shaft still used room boxes,** in 3–4 boxes stacked by 4-wide doors.
+
+**2. What changed.**
+- **The terrain kit (`tools/pieces.py`):**
+  - `rough`: ground heaving and sinking by up to two cells, ramping one cell per column, never at joins, structures or anything placed on the ground.
+  - `mound`: rubble heaps.
+  - `stairs`: broken stone stairs, with steps missing.
+  - `ceiling`: hanging stone and recesses, keeping headroom over the highest floor nearby.
+  - `crag`: tapered rock.
+  - `arch`: rounded openings.
+  - `ruin_arch`: background legs with a solid lintel that carries a ring.
+  - `hoist`: a beam from a tower top with a ring under it.
+  - `fgshape`: foreground silhouettes (pillar, wall, arch, rock) drawn in front of the hero on the same fine grid (`Scene.fgArch`), dark and never solid.
+- **The architecture pass** (one `@extra` per piece, applied before mirroring):
+  - Ruined arches carry chain rings over the moat's gaps, the terraces' stake pit, the bridge holes and the fallen span.
+  - Hoist beams and a raised battlement form an upper route on the rampart walk.
+  - Balconies form an upper route in the Hall gallery, with rings to swing between them.
+  - Rings hang under the Well's vaults and pipes and over the Hall's crypt, stair and library.
+  - Uneven ground everywhere outdoors.
+  - Shaped ceilings in every indoor piece and in the joins' masonry passages, both halves seeded alike so joins stay identical.
+- **The Shaft is set pieces too.** It has seven vertical pieces: scaffold, bell chamber, collapse, mining gallery, chimney, cavern and ledge. They stack through wide openings, and the walls bulge and pinch.
+  - `tools/shaft_pairs.mjs` validates every pair, writing `src/gen/shaft-pairs.js`; 268 of 306 pairs stack cleanly.
+  - `layoutVertical` only stacks pairs that are known to fit, so Shaft seeds need no retries.
+  - **Re-run `tools/shaft_pairs.mjs` after editing a Shaft piece.**
+- **Joins no longer freeze.** The next biome's art builds ahead with a bigger budget near the join. If it isn't ready, the handover waits up to 56 px inside the join, then goes anyway. The sky is written straight to pixels (it took 250 ms of fillRects), so no build step blocks for long. The Shaft crossing went from 260 ms to about 110 ms in headless.
+
+**3. Results** (`node tests/layout-metrics.mjs 8`, before → after):
+
+| Biome | Flat ground % | Longest flat run | Rings / 100 cols | Flat ceilings % | Alternative routes % |
+|---|---|---|---|---|---|
+| Yard | 61 → 40 | 97 → 43 | 0.18 → 1.38 | | 43 → 51 |
+| Bridge | 73 → 50 | 103 → 48 | 0.24 → 0.53 | | 35 → 40 |
+| Well | 75 → 55 | 95 → 57 | 0.37 → 1.45 | 69 → 36 | 28 → 28 |
+| Shaft | 27 → 21 | 45 → 45 | 3.95 → 3.30 | 33 → 29 | 62 → 70 |
+| Rampart | 76 → 54 | 114 → 76 | 0.32 → 0.76 | | 33 → 37 |
+| Hall | 64 → 43 | 104 → 33 | 0.78 → 2.17 | 85 → 24 | 8 → 14 |
+
+All of the existing checks still pass after these changes:
+- **Lint:** all 137 pieces pass piece-lint, and the join seam test passes.
+- **Generation:** 120 seeds generate first try.
+- **Physics:** 320 of 320 main-route jumps land in the real physics.
+- **Camera:** the camera fuzz finds 0 off-screen frames.
+- **Browser:** the end-to-end run crosses all five joins seamlessly, and the throne room wins the run.
+
+**Still weak** (next, after a human playtest):
+- The Well and Rampart still have a lot of flat floor, about 55%.
+- The Bridge has few anchors.
+- The Hall's alternative routes are still few.
+- The foreground layer is used sparingly. It's a readability risk, so it's kept to edges and pillars.
+
 ### 1.0 requirements (current view)
 1. M3 complete (above).
 2. M4 world evolution (damage, light and hazard intensity rising with depth; contextual events).

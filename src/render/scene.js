@@ -98,7 +98,7 @@ export class Scene {
     if (job && job.key === world.level.id) {
       while (!job.done) this.tick(1e9);
       this.job = null;
-      this.biome = job.out.biome; this.layers = job.out.layers; this.level = job.out.level; this.fg = job.out.fg;
+      this.biome = job.out.biome; this.layers = job.out.layers; this.level = job.out.level; this.fg = job.out.fg; this.fgArch = job.out.fgArch;
       Object.assign(SC, this.scDefault, STONE[world.level.biome] || {});
       return;
     }
@@ -463,6 +463,7 @@ export class Scene {
       }
     }
     out.fg = f;
+    out.fgArch = buildFgArch(L);
   }
 
   // ---------------- per frame ----------------
@@ -708,6 +709,55 @@ export class Scene {
     const sx = Math.max(0, Math.floor(cam.x) - 2), sy = Math.max(0, Math.floor(cam.y) - 2);
     const sw = Math.min(L.w - sx, VW + 6), sh = Math.min(L.h - sy, VH + 6);
     if (sw > 0 && sh > 0) g.drawImage(this.fg, sx, sy, sw, sh, sx, sy, sw, sh);
+    // foreground architecture: pillars, wall ends and rock in front of the play
+    if (this.fgArch) {
+      const fx = Math.max(0, Math.floor(cam.x) - 2), fy = Math.max(0, Math.floor(cam.y) - 2);
+      const fw = Math.min(L.w - fx, VW + 6), fh = Math.min(L.h - fy, VH + 6);
+      if (fw > 0 && fh > 0) g.drawImage(this.fgArch, fx * 2, fy * 2, fw * 2, fh * 2, fx, fy, fw, fh);
+    }
     if (this.layers) { this.layers.drawFront(g, cam, t); g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS); }
   }
+}
+
+// Silhouettes drawn in front of the playfield, at the same fine density as
+// everything else: very dark stone with faint courses and a moonlit rim, so
+// they read as near architecture and never as ground you can stand on.
+function buildFgArch(L) {
+  if (!L.fgShapes || !L.fgShapes.length) return null;
+  const c = canvas(L.w * 2, L.h * 2), g = c.getContext('2d');
+  const h2 = (x, y) => { let n = (x * 374761393 + y * 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  const F = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  for (const s of L.fgShapes) {
+    const x0 = s.x * 2, y0 = s.y * 2, W = s.w * 2, H = s.h * 2;
+    if (s.kind === 'rock') {
+      // a ragged rock mass: noisy edges, darker toward the inside
+      for (let y = 0; y < H; y += 2) {
+        const inL = Math.floor(h2(y >> 2, 1) * 6), inR = Math.floor(h2(y >> 2, 2) * 6);
+        F(x0 + inL, y0 + y, W - inL - inR, 2, '#0c0911');
+        F(x0 + inL, y0 + y, 2, 2, '#231c2c');
+      }
+      continue;
+    }
+    // masonry: a pillar keeps a base and a capital; a wall end is a plain block
+    F(x0, y0, W, H, '#0e0a14');
+    for (let y = 0; y < H; y += 12) {
+      F(x0, y0 + y, W, 1, '#17111f');
+      const off = (y / 12) % 2 ? 9 : 0;
+      for (let x = off; x < W; x += 18) F(x0 + x, y0 + y, 1, 12, '#17111f');
+    }
+    F(x0, y0, 2, H, '#2a2234');                    // moonlit edge
+    F(x0 + W - 1, y0, 1, H, '#07050a');
+    if (s.kind === 'pillar') {
+      F(x0 - 3, y0, W + 6, 6, '#120e19'); F(x0 - 3, y0, W + 6, 1, '#2a2234');
+      F(x0 - 3, y0 + H - 6, W + 6, 6, '#120e19'); F(x0 - 3, y0 + H - 6, W + 6, 1, '#2a2234');
+    }
+    if (s.kind === 'arch') {
+      // a frame: the middle is cut out with a rounded top
+      const r = Math.max(4, Math.floor(W / 2) - 10), cx = x0 + W / 2, top = y0 + 10 + r;
+      g.save(); g.globalCompositeOperation = 'destination-out';
+      g.beginPath(); g.arc(cx, top, r, Math.PI, 0); g.lineTo(cx + r, y0 + H); g.lineTo(cx - r, y0 + H); g.closePath(); g.fill();
+      g.restore();
+    }
+  }
+  return c;
 }

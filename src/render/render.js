@@ -132,7 +132,11 @@ export class Renderer {
     if (world.run && world.state === 'play') {
       const next = world.run.peek();
       if (next && (!this.scene.job || this.scene.job.key !== next.id)) this.scene.prebuild(next);
-      this.scene.tick(4);
+      // work harder as the hero nears the join, so it is ready when he gets there
+      const J = world.level.join && world.level.join.out, hb = world.hero.body;
+      const near = J && Math.hypot(hb.x - J.x, hb.y - J.y) < 700;
+      this.scene.tick(near ? 12 : 6);
+      world.nextReady = !next || (this.scene.job && this.scene.job.key === next.id && this.scene.job.done);
     }
     if (world.critters) world.critters.draw(g, cam, time);
     this.drawRing(world);

@@ -105,7 +105,7 @@ export function parsePiece(def) {
     for (let x = 0; x <= W; x++) {
       const o = x > 0 && x < W - 1 && !solid(x, y) && at(x, y) !== '.';
       if (o && s < 0) s = x;
-      if (!o && s >= 0) { if (x - s === DOOR) doors.push({ side, at: s }); s = -1; }
+      if (!o && s >= 0) { if (x - s === DOOR || (def.vertical && x - s >= DOOR)) doors.push({ side, at: s, w: x - s }); s = -1; }
     }
   }
   const marks = [];

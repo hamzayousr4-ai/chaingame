@@ -162,10 +162,11 @@ export class KeepDirector {
     // the climb) and the next biome takes over around you, with no cut
     const J = w.level.join && w.level.join.out;
     if (J && !this.exiting && !hero.dead) {
-      const crossed = J.axis === 'x' ? hb.x > J.x && Math.abs(hb.y - J.y) < 56
-        : J.axis === 'y' ? hb.y > J.y && Math.abs(hb.x - J.x) < 48
-        : hb.y < J.y && Math.abs(hb.x - J.x) < 64;
-      if (crossed) { this.exiting = true; w.exitReached = true; }
+      const past = J.axis === 'x' ? hb.x - J.x : J.axis === 'y' ? hb.y - J.y : J.y - hb.y;
+      const lined = J.axis === 'x' ? Math.abs(hb.y - J.y) < 56 : Math.abs(hb.x - J.x) < (J.axis === 'y' ? 48 : 64);
+      // hand over once the next biome's art is ready; if it is still being built,
+      // the join's own stretch carries on a few more steps, then it goes anyway
+      if (lined && past > 0 && (w.nextReady !== false || past > 56)) { this.exiting = true; w.exitReached = true; }
     }
     // ...and the portcullis behind you drops once you are through
     for (const g of w.gates) {
