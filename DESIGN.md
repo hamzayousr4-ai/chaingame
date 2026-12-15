@@ -363,6 +363,21 @@ Run everything with `sh tests/run-all.sh`.
 - camera reveals
 - more templates
 
+### Art rule (from the user, Dec 15): one pixel size, one level of detail, Dead Cells-style layered backgrounds
+- **Every pixel on screen is the same size:** characters, enemies, chain, stone, props, decor, particles, UI art and every background layer. Nothing is scaled up, and no mix of coarse and fine pixels is allowed.
+- **Everything has the same level of detail:** no element noticeably more or less detailed than its neighbours.
+- **Backgrounds are multi-layered, like Dead Cells:**
+  - a far sky / distant layer
+  - one or two architecture layers (back walls, arches, towers) scrolling in parallax
+  - the playfield
+  - a foreground silhouette layer passing in front
+  - Every layer is drawn on the same pixel grid, and layers snap to whole pixels as they scroll.
+- **Where it stands today (audit, Dec 15).** The game renders a 640x360 canvas (2 canvas px per world px), and two pixel sizes are mixed:
+  - **Fine grid (1 canvas px):** the hero, the generated enemy sprites and the brick detail on the stone.
+  - **Coarse grid (2 canvas px = 1 world px):** the chain, crates, gates, lanterns, banners, statues, shrines, relics, the new generated-run decor (candles, pipes, water, rubble, the exit arch, the back wall), particles, and the painted backdrop (resampled to world pixels).
+  - **The plan:** standardise on the fine grid, since the hero is already there. Redraw the coarse-grid art at that density, and rebuild the backdrop as parallax layers drawn on the fine grid.
+- **When:** the art milestones (M3 finish, M10, M13). This rule applies to every new asset from now on.
+
 ### 1.0 requirements (current view)
 1. M3 complete (above).
 2. M4 world evolution (damage, light and hazard intensity rising with depth; contextual events).
