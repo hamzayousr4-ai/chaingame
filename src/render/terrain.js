@@ -11,7 +11,7 @@
 // Rock darkens with its distance from open air, so a solid mass reads as volume.
 import { ART, pixels } from './assets.js';
 const C = 16;   // fine pixels per cell
-const SOLID = '#-=x';
+const SOLID = '#M-=x';
 
 function hx(...c) { return c.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]); }
 // cheap integer hash -> [0,1)
@@ -152,6 +152,30 @@ export function drawTerrain(canvas, L) {
     return r;
   };
 
+  // ---- 1b. the back walls of enclosed air: dressed masonry (,) and rock (;) ----
+  // Tunnels, tower insides and caves are walled behind, so the sky never shows
+  // through rock. Darker under the ceiling, like the light falls in from the openings.
+  for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
+    const ch = at(cx, cy);
+    if (ch !== ',' && ch !== ';') continue;
+    let k = 0; while (k < 4 && !solidC(cx, cy - 1 - k)) k++;
+    const sideW = solidC(cx - 1, cy), sideE = solidC(cx + 1, cy);
+    for (let py = 0; py < C; py++) for (let px = 0; px < C; px++) {
+      const X = cx * C + px, Y = cy * C + py;
+      let c;
+      if (ch === ',') {
+        const row = Math.floor(Y / 8), off = (row % 2) * 7 + Math.floor(h2(row, 4, s0) * 4), lx = (X + off) % 14, ly = Y % 8;
+        c = lx === 0 || ly === 0 ? [24, 19, 29] : pierPal[Math.floor(h2(Math.floor((X + off) / 14), row, s0 + 21) * pierPal.length)];
+        c = shade(c, 0.52);
+        if (ly === 1 && lx !== 0) c = add(c, 6);
+      } else c = shade(body(X, Y), 0.36);
+      let f = k < 3 ? 0.62 + 0.12 * k + 0.1 * (py / C) : 1;
+      if (sideW && px < 4) f *= 0.8 + px * 0.05;
+      if (sideE && px > C - 5) f *= 0.8 + (C - 1 - px) * 0.05;
+      set(X, Y, shade(c, f));
+    }
+  }
+
   // ---- 2. every solid cell, with depth, caps, undersides, rim light, rounding and erosion ----
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
     const ch = at(cx, cy);
@@ -178,7 +202,7 @@ export function drawTerrain(canvas, L) {
       if (M.erode && e === 0 && h2(X, Y, s0 + 11) < M.erode && !oN) continue;
       if (M.erode && oN && py === 0 && h2(Math.floor(X / 3), cy, s0 + 12) < M.erode * 0.5) continue;
       let c;
-      if (art && M0.body === 'earth' && pier(cx, cy)) {
+      if (ch === 'M' || (art && M0.body === 'earth' && pier(cx, cy))) {
         // a ruined masonry pier: cut blocks, lit edges, grey stone (not soil)
         const row = Math.floor(Y / 10), off = (row % 2) * 7, lx = (X + off) % 14, ly = Y % 10;
         c = lx === 0 || ly === 0 ? [34, 28, 40] : pierPal[Math.floor(h2(Math.floor((X + off) / 14), row, s0) * pierPal.length)];
@@ -286,7 +310,7 @@ export function drawTerrain(canvas, L) {
   for (let cy = 1; cy < H; cy++) {
     let s = -1;
     for (let cx = 0; cx <= W; cx++) {
-      const ok = cx < W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy - 1) && at(cx, cy - 1) !== ':' && at(cx, cy - 1) !== ' ';
+      const ok = cx < W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy - 1) && !':,;'.includes(at(cx, cy - 1)) && at(cx, cy - 1) !== ' ';
       if (ok && s < 0) s = cx;
       if (!ok && s >= 0) { runs.push({ y: cy, x0: s, x1: cx - 1 }); s = -1; }
     }
@@ -375,7 +399,7 @@ function placeArt(g, art, runs, L, at, solidC, s0) {
       let s = -1;
       for (let cx = 0; cx <= G.W; cx++) {
         // only under stone overhangs: never under timber planks
-        const ok = cx < G.W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ';
+        const ok = cx < G.W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ' && at(cx, cy + 1) !== ',';
         if (ok && s < 0) s = cx;
         if (!ok && s >= 0) {
           const a = s * C, b = cx * C, y = (cy + 1) * C - 2;

@@ -7,17 +7,18 @@
 // (solids, rings, spikes, crates, cages, gates, shrines, relics, encounters,
 // decor), so the world, director, renderer and combat run it unchanged.
 import { RNG, hashSeed } from './rng.js';
-import { parseRoom, OPPOSITE, TILE, SOLID } from './room.js';
+import { parseRoom, parsePiece, OPPOSITE, TILE, SOLID } from './room.js';
 import { ROOMS } from './rooms.js';
+import { PIECES } from './pieces.js';
 import { GridMap, validateLevel } from './validate.js';
 
 // ---------- the world layout (fixed, hand-designed) ----------
 export const BIOMES = [
-  { id: 'yard', name: 'The Outer Yard', flow: 'R', len: [4, 5], tier: 1, branches: 1, outdoor: true },
-  { id: 'bridge', name: 'The Broken Bridge', flow: 'R', len: [4, 5], tier: 2, branches: 1, outdoor: true },
+  { id: 'yard', name: 'The Outer Yard', flow: 'R', len: [4, 5], tier: 1, branches: 1, outdoor: true, pieces: true },
+  { id: 'bridge', name: 'The Broken Bridge', flow: 'R', len: [5, 5], tier: 2, branches: 1, outdoor: true, pieces: true, chasm: true },
   { id: 'well', name: 'The Well', flow: 'R', len: [4, 5], tier: 3, branches: 1 },
   { id: 'shaft', name: 'The Shaft', flow: 'U', len: [3, 4], tier: 3, branches: 0 },
-  { id: 'rampart', name: 'The Rampart', flow: 'R', len: [4, 5], tier: 4, branches: 1, outdoor: true },
+  { id: 'rampart', name: 'The Rampart', flow: 'R', len: [5, 5], tier: 4, branches: 1, outdoor: true, pieces: true },
   { id: 'hall', name: "The Keeper's Hall", flow: 'R', len: [4, 4], tier: 5, branches: 1, end: 'boss' },
 ];
 
@@ -42,9 +43,55 @@ export function library() {
     const both = sides.some((d) => d.side === 'L') && sides.some((d) => d.side === 'R');
     if (both || sides.length === 0) LIB.push(parseRoom(mirror(def)));
   }
+  for (const def of PIECES) LIB.push(parsePiece(def));
   return LIB;
 }
-const pool = (biome, type) => library().filter((r) => r.type === type && (r.biomes.includes(biome) || r.biomes.includes('*')));
+// a biome's start and end are its joins when it has them (no portals): the old
+// start/exit rooms only stand in where no join is authored
+const pool = (biome, type) => {
+  const all = library().filter((r) => r.type === type && (r.biomes.includes(biome) || r.biomes.includes('*')));
+  const joins = all.filter((r) => r.join);
+  if ((type === 'start' || type === 'exit') && joins.length) return joins;
+  const B = BIOMES.find((b) => b.id === biome);
+  if (B && B.pieces && type !== 'treasure' && type !== 'elite') return all.filter((r) => r.piece);
+  return all.filter((r) => !r.piece || r.join);
+};
+const baseId = (id) => id.replace('~m', '').replace(/\d+$/, '');
+
+// ---------- open-air layout: set pieces joined floor to floor ----------
+// The rhythm is authored: fights, crossings and one rest, never two of a kind
+// in a row and never the same piece twice.
+const RHYTHMS = {
+  4: [['combat', 'traverse', 'rest', 'combat'], ['traverse', 'combat', 'rest', 'combat'], ['combat', 'rest', 'traverse', 'combat']],
+  5: [['combat', 'traverse', 'rest', 'combat', 'traverse'], ['traverse', 'combat', 'traverse', 'rest', 'combat'],
+    ['combat', 'traverse', 'combat', 'rest', 'traverse'], ['traverse', 'combat', 'rest', 'traverse', 'combat']],
+};
+function layoutPieces(B, rng) {
+  const n = rng.int(B.len[0], B.len[1]);
+  const types = ['start', ...rng.pick(RHYTHMS[n]), 'exit'];
+  const placed = [], used = new Set();
+  let x = 0, y = 0;
+  for (let i = 0; i < types.length; i++) {
+    const cands = pool(B.id, types[i]).filter((t) => !used.has(baseId(t.id)) && (i === 0 ? true : t.sockets.L));
+    if (!cands.length) return null;
+    // of the two faces of a piece, prefer the one that keeps the level near its
+    // starting height, so the landscape rolls instead of drifting off
+    const byBase = new Map();
+    for (const t of cands) { const k = baseId(t.id); if (!byBase.has(k)) byBase.set(k, []); byBase.get(k).push(t); }
+    const base = rng.pick([...byBase.keys()]);
+    const faces = rng.shuffle(byBase.get(base));
+    let t = faces[0];
+    if (i > 0 && faces.length > 1) {
+      const drift = (f) => { const yy = y + (placed[i - 1].t.sockets.R.floor) - f.sockets.L.floor; return f.sockets.R ? Math.abs(yy + f.sockets.R.floor) : 0; };
+      const best = faces.slice().sort((a, b) => drift(a) - drift(b))[0];
+      if (rng.chance(0.75)) t = best;
+    }
+    if (i > 0) { const p = placed[i - 1]; x = p.x + p.W; y = p.y + p.t.sockets.R.floor - t.sockets.L.floor; }
+    used.add(baseId(t.id));
+    placed.push({ t, x, y, W: t.W, H: t.H, dIn: null, dOut: null, type: types[i], main: true, idx: i });
+  }
+  return placed;
+}
 
 // ---------- placement ----------
 const overlaps = (a, list) => list.some((b) => a.x < b.x + b.W && a.x + a.W > b.x && a.y < b.y + b.H && a.y + a.H > b.y);
@@ -174,9 +221,11 @@ function compose(placed, B) {
     for (let x = 0; x < W; x++) for (let y = H - 1; y >= 0; y--) if (g[y][x] !== ' ') { bottom[x] = y; break; }
     for (let x = 0; x < W; x++) {
       let b = bottom[x];
+      if (b >= 0 && g[b][x] === '.') continue;          // a chasm: open all the way down
       if (b < 0) { let k = 1; while (b < 0 && k < W) { b = Math.max(bottom[x - k] ?? -1, bottom[x + k] ?? -1); k++; } }
       for (let y = b + 1; y < H; y++) g[y][x] = '#';
     }
+    if (B && B.chasm) for (let x = 0; x < W; x++) { const b = bottom[x]; if (b >= 0 && g[b][x] === '.') for (let y = b + 1; y < H; y++) g[y][x] = '.'; }
     // and the outer edges of the level are wall, so the camera never looks past the world
     for (let y = 0; y < H; y++) for (const x of [0, 1, 2, W - 3, W - 2, W - 1]) if (g[y][x] === ' ') g[y][x] = '#';
   }
@@ -278,9 +327,16 @@ function buildEncounters(placed, B, depth, rng, G) {
       }
     }
     p.encounter = id;
+    let area = { x: (p.gx + 1) * TILE, y: (p.gy + 1) * TILE, w: (p.W - 2) * TILE, h: (p.H - 2) * TILE };
+    if (p.t.piece) {
+      const all = [...ground, ...heavy, ...air];
+      const x0 = Math.max(p.gx, Math.min(...all.map((q) => q.gx)) - 10), x1 = Math.min(p.gx + p.W, Math.max(...all.map((q) => q.gx)) + 10);
+      const y0 = Math.max(p.gy, Math.min(...all.map((q) => q.gy)) - 10), y1 = Math.min(p.gy + p.H, Math.max(...all.map((q) => q.gy)) + 4);
+      area = { x: x0 * TILE, y: y0 * TILE, w: (x1 - x0) * TILE, h: (y1 - y0) * TILE };
+    }
     enc.push({
       id, name: p.type === 'boss' ? B.name : null, kind: p.type,
-      area: { x: (p.gx + 1) * TILE, y: (p.gy + 1) * TILE, w: (p.W - 2) * TILE, h: (p.H - 2) * TILE },
+      area,
       tier: B.tier, requires: [], closeOnEnter: ids, opens: [], final: p.type === 'boss', waves,
     });
   }
@@ -300,29 +356,26 @@ const LORE = {
   hall: ['The throne is empty. The chair is not the throne.', 'Hold the hall and you hold the keep. Hold the keep and it holds you.', 'The last Keeper\'s chain hangs over the door. Waiting.'],
 };
 
-export function generateBiome(runSeed, biomeIndex) {
-  const B = BIOMES[biomeIndex];
-  const errors = [];
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const rng = new RNG(hashSeed(`${runSeed}|${B.id}|${attempt}`));
-    const placed = layout(B, rng);
-    if (!placed) { errors.push('layout failed'); continue; }
+function build(B, biomeIndex, runSeed, placed, rng) {
     const { g, W, H } = compose(placed, B);
     const G = new GridMap(W, H, (x, y) => g[y][x]);
+    G.openBottom = !!B.chasm;
     // gather markers
-    const info = { rings: [], rewards: [], rooms: [], slots: [], spawn: null, exit: null };
+    const info = { rings: [], rewards: [], rooms: [], slots: [], spawn: null, exit: null, chasm: !!B.chasm, openTop: !!B.outdoor };
+    let swap = null;
     const marks = [];
     for (const p of placed) {
       info.rooms.push({ id: p.t.id, x: p.gx, y: p.gy, W: p.W, H: p.H, main: p.main });
       // where you stand as you come in (just outside the door, as the room lint measures it)
-      const entry = p.dIn && (p.dIn.side === 'L' ? { x: p.gx - 2, y: p.gy + p.dIn.at + 3 } : p.dIn.side === 'R' ? { x: p.gx + p.W + 1, y: p.gy + p.dIn.at + 3 } : p.dIn.side === 'D' ? { x: p.gx + p.dIn.at + 1, y: p.gy + p.H + 1 } : { x: p.gx + p.dIn.at - 1, y: p.gy - 2 });
+      const entry = p.t.piece && p.t.sockets.L && p.idx > 0 ? { x: p.gx + 1, y: p.gy + p.t.sockets.L.floor - 1 } : p.dIn && (p.dIn.side === 'L' ? { x: p.gx - 2, y: p.gy + p.dIn.at + 3 } : p.dIn.side === 'R' ? { x: p.gx + p.W + 1, y: p.gy + p.dIn.at + 3 } : p.dIn.side === 'D' ? { x: p.gx + p.dIn.at + 1, y: p.gy + p.H + 1 } : { x: p.gx + p.dIn.at - 1, y: p.gy - 2 });
       for (const m of p.t.marks) {
         const x = p.gx + m.x, y = p.gy + m.y;
         marks.push({ ...m, x, y, room: p });
-        if (m.c === 'o') info.rings.push({ x, y });
+        if (m.c === 'o') info.rings.push({ x, y, piece: !!p.t.piece });
         if (m.c === '$') info.rewards.push({ x, y });
         if (m.c === 'P') info.spawn = { x, y };
         if (m.c === 'X') info.exit = { x, y };
+        if (m.c === 'Z' && p.type === 'exit') swap = { x, y };
         if ('eEa'.includes(m.c) && p.main) info.slots.push({ x, y, air: m.c === 'a', entry: p.type === 'start' ? null : entry });
       }
     }
@@ -331,20 +384,71 @@ export function generateBiome(runSeed, biomeIndex) {
       const boss = placed.find((q) => q.type === 'boss'), hm = boss.t.marks.find((m) => m.c === 'T') || boss.t.marks.find((m) => m.c === 'E');
       info.exit = { x: boss.gx + hm.x, y: boss.gy + hm.y };
     }
+    // purpose checks: a ring has to hang from something
+    const bad = [];
+    for (const r of info.rings.filter((q) => q.piece)) { let k = 1; while (k <= 12 && !G.solid(r.x, r.y - k)) k++; if (k > 12) bad.push(`ring at ${r.x},${r.y} hangs from nothing`); }
+    if (bad.length) return { problems: bad };
     const v = validateLevel(G, info);
-    if (!v.ok) { errors.push(v.problems.join('; ')); continue; }
+    if (!v.ok) return { problems: v.problems, g };
     const level = toLevel(B, biomeIndex, runSeed, placed, g, W, H, G, marks, info, rng);
+    level.join = joinInfo(placed, swap);
+    return { level, g };
+}
+
+export function debugAttempt(runSeed, biomeIndex, attempt = 0) {
+  const B = BIOMES[biomeIndex];
+  const rng = new RNG(hashSeed(`${runSeed}|${B.id}|${attempt}`));
+  const placed = B.pieces ? layoutPieces(B, rng) : layout(B, rng);
+  if (!placed) return { problems: ['layout failed'] };
+  const r = build(B, biomeIndex, runSeed, placed, rng);
+  return { problems: r.problems || [], rows: r.level ? r.level.grid.rows : r.g.map((q) => q.join('')), rooms: placed.map((p) => p.t.id + '@' + p.gx + ',' + p.gy) };
+}
+
+// for authoring: one piece between its biome's start and exit
+export function debugPieces(biomeId, ids) {
+  const bi = BIOMES.findIndex((q) => q.id === biomeId), B = BIOMES[bi];
+  const rng = new RNG(1);
+  const seq = ids.map((id) => library().find((t) => t.id === id));
+  if (seq.some((t) => !t)) return { problems: ['unknown piece'] };
+  const placed = []; let x = 0, y = 0;
+  seq.forEach((t, i) => {
+    if (i > 0) { const p = placed[i - 1]; x = p.x + p.W; y = p.y + p.t.sockets.R.floor - t.sockets.L.floor; }
+    placed.push({ t, x, y, W: t.W, H: t.H, dIn: null, dOut: null, type: i === 0 ? 'start' : i === seq.length - 1 ? 'exit' : t.type, main: true, idx: i });
+  });
+  const r = build(B, bi, 'DBG', placed, rng);
+  return { problems: r.problems || [], rows: (r.level ? r.level.grid.rows : r.g && r.g.map((q) => q.join(''))) };
+}
+
+export function generateBiome(runSeed, biomeIndex) {
+  const B = BIOMES[biomeIndex];
+  const errors = [];
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const rng = new RNG(hashSeed(`${runSeed}|${B.id}|${attempt}`));
+    const placed = B.pieces ? layoutPieces(B, rng) : layout(B, rng);
+    if (!placed) { errors.push('layout failed'); continue; }
+    const r = build(B, biomeIndex, runSeed, placed, rng);
+    if (!r.level) { errors.push(r.problems.join('; ')); continue; }
+    const level = r.level;
     level.gen = { attempt, rooms: placed.map((p) => `${p.type}:${p.t.id}`), errors };
     return level;
   }
   throw new Error(`could not generate ${B.id} for seed ${runSeed}: ${errors.slice(-3).join(' | ')}`);
 }
 
+// where this biome hands over to the next (out) and takes over from the last (in)
+function joinInfo(placed, swap) {
+  const out = placed.find((p) => p.type === 'exit' && p.t.join), inn = placed.find((p) => p.type === 'start' && p.t.join);
+  const j = {};
+  if (out) j.out = { id: out.t.join, gx: out.gx, gy: out.gy, axis: out.t.swap, x: swap.x * TILE + 4, y: swap.y * TILE + 4 };
+  if (inn) j.in = { id: inn.t.join, gx: inn.gx, gy: inn.gy };
+  return j;
+}
+
 function toLevel(B, depth, runSeed, placed, g, W, H, G, marks, info, rng) {
   const T = TILE;
   // solids
   const solids = [];
-  const stone = rects(g, W, H, (c) => c === '#');
+  const stone = rects(g, W, H, (c) => c === '#' || c === 'M');
   for (const r of stone) {
     const box = { x: r.x * T, y: r.y * T, w: r.w * T, h: r.h * T };
     const topOpen = r.y > 0 && g[r.y - 1].slice(r.x, r.x + r.w).some((c) => !SOLID.has(c) && c !== ' ');
@@ -383,7 +487,14 @@ function toLevel(B, depth, runSeed, placed, g, W, H, G, marks, info, rng) {
       case '?': { const lines = LORE[B.id] || LORE.yard; lore.push({ x: cx, y: floor, room: m.room.t.id, kind: lore.length % 2 ? 'tablet' : 'remains', text: lines[(lore.length + depth + hashSeed(runSeed)) % lines.length] }); break; }
       case 'L': { const top = ceil(m.x, m.y); decor.lanterns.push({ x: cx, top, len: Math.max(6, cy - top) }); break; }
       case 'b': decor.banners.push({ x: cx, y: ceil(m.x, m.y), h: 26 + (m.x % 3) * 4 }); break;
-      case 'h': { const top = ceil(m.x, m.y); decor.hangingChains.push({ x: cx, top, len: 14 + (m.x % 4) * 6 }); break; }
+      case 'h': {
+        // a chain from what is above; if a plank or cage hangs below within reach, it reaches down to it
+        const top = ceil(m.x, m.y);
+        let yy = m.y + 1; while (yy < m.y + 16 && yy < H && !SOLID.has(g[yy][m.x])) yy++;
+        const len = yy < m.y + 16 && yy < H ? yy * T - top : 14 + (m.x % 4) * 6;
+        decor.hangingChains.push({ x: cx, top, len });
+        break;
+      }
       case 'w': decor.windows.push({ x: cx - 1, y: cy - 4 }); break;
       case 'T': decor.statues.push({ x: cx, y: floor }); break;
       case 'n': decor.candles.push({ x: cx, y: floor }); break;
@@ -398,11 +509,20 @@ function toLevel(B, depth, runSeed, placed, g, W, H, G, marks, info, rng) {
   // elite rewards appear once the elite falls
   for (const r of relics) if (r.from) { const e = enc.find((q) => q.id === r.from); if (!e) r.from = null; }
   const hints = depth === 0 ? HINTS(placed) : [];
+  // a join's portcullis: open as you come through, it drops once you are past it
+  for (const p of placed) {
+    if (p.type !== 'start' || !p.t.backGate) continue;
+    const [bx, by, bw, bh] = p.t.backGate;
+    gates.push({ id: 'join-back', x: (p.gx + bx) * T, y: (p.gy + by) * T, w: bw * T, h: bh * T, closed: false, slam: p.t.swap });
+  }
   return {
     id: `run:${runSeed}:${depth}`, name: B.name, mode: 'keep', biome: B.id, depth, seed: runSeed,
     w: W * T, h: H * T, solids, gates, breakables, rings, spikes, crates, cages, doors: {},
     shrines, relics, spawn, exit, encounters: enc, hints, decor, lore,
-    rooms: placed.map((p) => ({ id: p.t.id, type: p.type, x: (p.gx + 1) * T, y: (p.gy + 1) * T, w: (p.W - 2) * T, h: (p.H - 2) * T })),
+    rooms: placed.map((p) => (p.t.piece
+      ? { id: p.t.id, type: p.type, x: p.gx * T, y: p.gy * T, w: p.W * T, h: p.H * T }
+      : { id: p.t.id, type: p.type, x: (p.gx + 1) * T, y: (p.gy + 1) * T, w: (p.W - 2) * T, h: (p.H - 2) * T })),
+    voidY: B.chasm ? (H - 3) * T : null,
     grid: { W, H, rows: g.map((r) => r.join('')) },
   };
 }

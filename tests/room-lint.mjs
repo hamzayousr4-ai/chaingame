@@ -4,7 +4,7 @@ import './env.mjs';
 const { library } = await import('../src/gen/generate.js');
 const { GridMap, buildGraph, reach } = await import('../src/gen/validate.js');
 let bad = 0;
-for (const t of library()) {
+for (const t of library().filter((q) => !q.piece)) {   // set pieces are linted in place: tests/piece-lint.mjs
   if (t.mirrored) continue;
   const probs = [];
   // pad the room with 4 open cells on door sides, with a floor under side doors, so doors have a standing spot outside

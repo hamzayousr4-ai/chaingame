@@ -104,6 +104,7 @@ export class World {
     this.abilities = { tether: true };
     this.yankMul = 1;
     this.setChainBonus(0);
+    this.safeSpot = null;
     this.camera.snap(this);
   }
 
@@ -120,6 +121,11 @@ export class World {
   // A run: step through the exit into the next biome. Hearts, relic effects,
   // kills and time carry over; the new biome is generated from the run's seed.
   nextBiome() {
+    // where the hero is in the join he is crossing: the next level has the same
+    // piece, so he carries on from the same spot in it, moving as he was
+    const oldJoin = this.level.join && this.level.join.out;
+    const ob = this.hero.body, cam = this.camera;
+    const was = { x: ob.x, y: ob.y, vx: ob.vx, vy: ob.vy, facing: this.hero.facing, camX: cam.x, camY: cam.y, look: cam.look, groundY: cam.groundY };
     const h = this.hero, keep = { maxHp: h.maxHp, hp: h.hp, yankMul: this.yankMul, chainBonus: this.chainBonus || 0, kills: this.kills, time: this.time,
       hints: this.director ? this.director.hintsShown : null, relics: this.director ? this.director.relicsTaken : null, deaths: this.director ? this.director.deaths : 0 };
     this.run.advance();
@@ -133,8 +139,21 @@ export class World {
     if (keep.hints) this.director.hintsShown = keep.hints;
     if (keep.relics) this.director.relicsTaken = keep.relics;
     this.director.deaths = keep.deaths;
-    this.camera.snap(this);
-    this.flash(this.level.name, `${this.run.depth + 1} / 6`, 2.4);
+    const inJoin = this.level.join && this.level.join.in;
+    this.joinDelta = null;
+    if (oldJoin && inJoin && oldJoin.id === inJoin.id) {
+      const dx = (inJoin.gx - oldJoin.gx) * 8, dy = (inJoin.gy - oldJoin.gy) * 8;
+      const b = this.hero.body;
+      b.x = was.x + dx; b.y = was.y + dy; b.vx = was.vx; b.vy = was.vy;
+      this.hero.facing = was.facing;
+      cam.x = was.camX + dx; cam.y = was.camY + dy; cam.look = was.look; cam.groundY = was.groundY + dy;
+      cam.update(0);
+      this.joinDelta = { dx, dy };
+      this.flash(this.level.name, '', 2.4);
+    } else {
+      this.camera.snap(this);
+      this.flash(this.level.name, `${this.run.depth + 1} / 6`, 2.4);
+    }
   }
 
   // static solids = level stone + closed gates + unbroken cracked walls
@@ -382,6 +401,7 @@ export class World {
 
     // 2. move with collision
     this.hero.move(dt);
+    this.checkVoid();
     for (const e of this.enemies) {
       const b = e.body, vx = b.vx, vy = b.vy;
       const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, e.flung ? 0.3 : 0, e.type !== 'flyer' && !e.flung && !e.hooked ? 9 : 0);
@@ -488,6 +508,24 @@ export class World {
     if (this.debug) this.markers.push({ kind: 'dmg', x, y: y - 6, v: Math.round(dmg), t: 0.8 });
     if (dmg >= (e.type === 'brute' ? 14 : 3)) e.interrupt();
     if (e.hp <= 0) this.kill(e);
+  }
+
+  // The chasm under the bridge: falling in costs a heart and puts you back on
+  // the last firm ground you stood on; an enemy flung in is gone.
+  checkVoid() {
+    const L = this.level, hb = this.hero.body;
+    if (!L.voidY) return;
+    if (hb.onGround && !this.hero.dead && this.solidAt(hb.x - 7, hb.y + hb.hh + 3) && this.solidAt(hb.x + 7, hb.y + hb.hh + 3)) this.safeSpot = { x: hb.x, y: hb.y };
+    for (const e of this.enemies) if (!e.dead && e.body.y > L.voidY) { this.kill(e); this.particles.dust(e.body.x, L.voidY, 4, 30); }
+    if (hb.y > L.voidY && !this.hero.dead) {
+      this.hero.inv = 0;
+      this.hero.hurt(1, 0);
+      if (this.hero.dead) return;
+      const s = this.safeSpot || L.spawn;
+      hb.x = s.x; hb.y = s.y; hb.vx = 0; hb.vy = 0;
+      this.chain.reset();
+      this.camera.snap(this);
+    }
   }
 
   kill(e) {

@@ -558,7 +558,7 @@ export class Scene {
       this.candlePos.push({ x: cd.x, y: cd.y - 6, k: 0.8 + 0.2 * Math.sin(t * 9 + i) });
     });
     // a run's exit: a stone archway with the next biome's pale light beyond it
-    const X = L.exit;
+    const X = L.join && L.join.out ? null : L.exit;      // no archway where the biome hands over through a join
     if (X && vis(X.x, X.y) && PROPS.ready) {
       drawProp(g, 'exit', X.x, X.y);
       for (let i = 0; i < 5; i++) {                                // motes drifting up through the light

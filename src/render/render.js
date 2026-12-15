@@ -80,6 +80,45 @@ export class Renderer {
     this.buildKeeper();
   }
 
+  // ---------- crossing a join: the old biome's look melts into the new one ----------
+  // The geometry is the same on both sides, so only the art changes: a frame of
+  // the old biome's backdrop and terrain is held and faded out over the new one,
+  // following the camera.
+  captureBack(world, time) {
+    if (!this.blendC) { this.blendC = document.createElement('canvas'); this.blendC.width = this.c.width; this.blendC.height = this.c.height; }
+    const bg = this.blendC.getContext('2d');
+    bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, this.blendC.width, this.blendC.height);
+    bg.imageSmoothingEnabled = false;
+    this.scene.drawBack(bg, world, time, world.camera, RS);
+    bg.setTransform(1, 0, 0, 1, 0, 0);
+    // feather the held frame's edges, so as the camera moves on there is no line where it ends
+    const Wc = this.blendC.width, Hc = this.blendC.height, f = 90;
+    bg.globalCompositeOperation = 'destination-out';
+    for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [[0, 0, f, 0, 0, 0, f, Hc], [Wc, 0, Wc - f, 0, Wc - f, 0, f, Hc], [0, 0, 0, f, 0, 0, Wc, f], [0, Hc, 0, Hc - f, 0, Hc - f, Wc, f]]) {
+      const gr = bg.createLinearGradient(x0, y0, x1, y1);
+      gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      bg.fillStyle = gr; bg.fillRect(rx, ry, rw, rh);
+    }
+    bg.globalCompositeOperation = 'source-over';
+    this.blendCam = { x: world.camera.x, y: world.camera.y };
+  }
+  startBlend(world) {
+    if (!world.joinDelta || !this.blendCam) { this.blend = null; return; }
+    this.blend = { t: 0, dur: 1.1, cx: this.blendCam.x + world.joinDelta.dx, cy: this.blendCam.y + world.joinDelta.dy, last: performance.now() };
+  }
+  drawBlend(world) {
+    const b = this.blend;
+    if (!b) return;
+    const now = performance.now(); b.t += Math.min(0.05, (now - b.last) / 1000); b.last = now;
+    if (b.t >= b.dur) { this.blend = null; return; }
+    const g = this.g, cam = world.camera, a = 1 - b.t / b.dur;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = a * a * (3 - 2 * a);
+    g.drawImage(this.blendC, Math.round((b.cx - cam.x) * RS), Math.round((b.cy - cam.y) * RS));
+    g.restore();
+  }
+
   // ---------- frame ----------
   draw(world, input, time) {
     const g = this.g;
@@ -88,6 +127,7 @@ export class Renderer {
     g.imageSmoothingEnabled = false;
     // scene.drawBack leaves the transform at world scale with camera shake applied
     this.scene.drawBack(g, world, time, cam, RS);
+    this.drawBlend(world);
     if (world.critters) world.critters.draw(g, cam, time);
     this.drawRing(world);
     for (const c of world.crates) this.drawCrate(c, time);

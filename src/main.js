@@ -151,7 +151,12 @@ function frame(now) {
         else { ui.showGameOver(world); mode = 'over'; }
       }
     }
-    if (mode === 'play' && world.exitReached) { world.exitReached = false; world.nextBiome(); }
+    if (mode === 'play' && world.exitReached) {
+      world.exitReached = false;
+      renderer.captureBack(world, clock);          // the old biome's look, to blend out of
+      world.nextBiome();
+      renderer.startBlend(world);
+    }
     if (mode === 'play' && world.state === 'won') {
       deathTimer += real;
       if (deathTimer > 3.2) { deathTimer = 0; ui.showVictory(world); mode = 'over'; }

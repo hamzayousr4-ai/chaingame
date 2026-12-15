@@ -28,7 +28,10 @@ export class GridMap {
   constructor(W, H, cell) {
     this.W = W; this.H = H; this.cell = cell;
   }
-  c(x, y) { return x < 0 || y < 0 || x >= this.W || y >= this.H ? '#' : this.cell(x, y); }
+  c(x, y) {
+    if (y >= this.H && this.openBottom) return '.';          // the chasm under the bridge
+    return x < 0 || y < 0 || x >= this.W || y >= this.H ? '#' : this.cell(x, y);
+  }
   solid(x, y, openCracked = false) { const c = this.c(x, y); return c === 'x' ? !openCracked : SOLID.has(c); }
   col3(x, y, o) { return !this.solid(x, y, o) && !this.solid(x, y - 1, o) && !this.solid(x, y - 2, o); }
   // the hero is 10 px wide and a cell is 8: he fits only where two columns side by side are open
@@ -191,6 +194,9 @@ export function validateLevel(G, info) {
       if (x < 0 || y < 0 || x >= G.W || y >= G.H) continue;
       const k = y * G.W + x; if (seen[k]) continue; seen[k] = 1;
       if (G.solid(x, y, true)) continue;
+      // open sky above an outdoor level and the chasm under the bridge are not leaks:
+      // the frame closes the sky, and falling into the chasm returns you
+      if ((y === 0 && info.openTop) || (y === G.H - 1 && info.chasm)) continue;
       if (x === 0 || y === 0 || x === G.W - 1 || y === G.H - 1) { leak = [x, y]; break; }
       st.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
     }

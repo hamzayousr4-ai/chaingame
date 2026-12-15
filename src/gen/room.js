@@ -15,8 +15,10 @@
 // tall with solid floor under it; a top/bottom door is exactly 4 cells wide.
 export const TILE = 8;
 
-export const SOLID = new Set(['#', '-', '=', 'x', ':']);
-const KNOWN = new Set([...'#-=x:.^~oucEeaPSX$?LbhwTnpr']);
+export const SOLID = new Set(['#', 'M', '-', '=', 'x', ':']);
+const KNOWN = new Set([...'#M-=x:.^~oucEeaPSX$?LbhwTnpr,;Z']);
+// enclosed air: , has a masonry back wall (tunnels, towers), ; a rock one (caves)
+export const AIR_BACK = new Set([',', ';']);
 export const DOOR = 4;
 
 export function parseRoom(def) {
@@ -57,7 +59,7 @@ export function parseRoom(def) {
   const marks = [];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const c = rows[y][x];
-    if (!SOLID.has(c) && c !== '.') marks.push({ c, x, y });
+    if (!SOLID.has(c) && c !== '.' && !AIR_BACK.has(c)) marks.push({ c, x, y });
   }
   for (const m of marks) {
     if ('PSX$?eEcTnr'.includes(m.c) && !solid(m.x, m.y + 1)) err(`'${m.c}' at ${m.x},${m.y} must stand on the floor`);
@@ -66,3 +68,55 @@ export function parseRoom(def) {
 }
 
 export const OPPOSITE = { L: 'R', R: 'L', U: 'D', D: 'U' };
+
+// Set pieces (tools/pieces.py): open-air chunks of landscape. An "open" side is
+// sky above a floor, and pieces join where their floors meet; a "door" side
+// works like a room's; a "wall" side ends the level there.
+export function parsePiece(def) {
+  const rows = def.rows;
+  const H = rows.length, W = rows[0].length;
+  const err = (m) => { throw new Error(`piece ${def.id}: ${m}`); };
+  rows.forEach((r, i) => { if (r.length !== W) err(`row ${i} is ${r.length} wide, expected ${W}`); });
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? '#' : rows[y][x]);
+  const solid = (x, y) => SOLID.has(at(x, y));
+  const sockets = {}, doors = [];
+  for (const [side, x] of [['L', 0], ['R', W - 1]]) {
+    const kind = def.edges[side];
+    if (kind === 'open') {
+      let f = 0; while (f < H && !solid(x, f)) f++;
+      if (f >= H) err(`open side ${side} has no floor`);
+      sockets[side] = { floor: f };
+    } else if (kind === 'door') {
+      let s = -1;
+      for (let y = 0; y <= H; y++) {
+        const o = y < H && !solid(x, y) && at(x, y) !== '.';      // open sky is not a door
+        if (o && s < 0) s = y;
+        if (!o && s >= 0) { if (y - s !== DOOR) err(`door ${side} must be ${DOOR} tall`); doors.push({ side, at: s, floor: y }); s = -1; }
+      }
+    }
+  }
+  for (const [side, y] of [['U', 0], ['D', H - 1]]) {
+    let s = -1;
+    for (let x = 0; x <= W; x++) {
+      const o = x > 0 && x < W - 1 && !solid(x, y) && at(x, y) !== '.';
+      if (o && s < 0) s = x;
+      if (!o && s >= 0) { if (x - s === DOOR) doors.push({ side, at: s }); s = -1; }
+    }
+  }
+  const marks = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const c = rows[y][x];
+    if (!SOLID.has(c) && c !== '.' && !AIR_BACK.has(c)) marks.push({ c, x, y });
+  }
+  for (const m of marks) {
+    if ('PSX$?eEcTnr'.includes(m.c) && !solid(m.x, m.y + 1)) err(`'${m.c}' at ${m.x},${m.y} must stand on the floor`);
+  }
+  // a marker stands in front of whatever is behind it: keep the back wall there
+  const grid = rows.map((r) => r.split(''));
+  for (const m of marks) {
+    const nb = [at(m.x - 1, m.y), at(m.x + 1, m.y), at(m.x, m.y - 1), at(m.x, m.y + 1)];
+    grid[m.y][m.x] = nb.includes(',') ? ',' : nb.includes(';') ? ';' : '.';
+  }
+  const shown = grid.map((r) => r.join(''));
+  return { ...def, rows: shown, W, H, at, solid, doors, sockets, marks, weight: def.weight ?? 1 };
+}

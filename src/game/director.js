@@ -76,6 +76,7 @@ export class KeepDirector {
 
   // ---- gates: closed if not yet opened by a cleared area, or sealed by an active one ----
   gateWanted(g) {
+    if (g.slammed) return true;            // a join's portcullis, dropped behind you
     if (this.enc.some((e) => e.state === 'active' && e.closeOnEnter.includes(g.id))) return true;
     const opener = this.enc.filter((e) => e.opens.includes(g.id));
     if (!g.initiallyClosed) return false;
@@ -157,8 +158,23 @@ export class KeepDirector {
       if (!hero.dead && Math.abs(hb.x - r.x) < 12 && Math.abs(hb.y - r.y) < 18) this.takeRelic(r);
     }
 
-    // a run's exit: step into it to go on to the next biome
-    const X = w.level.exit;
+    // a run's join: cross its swap point (deep inside the gatehouse, the well,
+    // the climb) and the next biome takes over around you, with no cut
+    const J = w.level.join && w.level.join.out;
+    if (J && !this.exiting && !hero.dead) {
+      const crossed = J.axis === 'x' ? hb.x > J.x && Math.abs(hb.y - J.y) < 56
+        : J.axis === 'y' ? hb.y > J.y && Math.abs(hb.x - J.x) < 48
+        : hb.y < J.y && Math.abs(hb.x - J.x) < 64;
+      if (crossed) { this.exiting = true; w.exitReached = true; }
+    }
+    // ...and the portcullis behind you drops once you are through
+    for (const g of w.gates) {
+      if (!g.slam || g.slammed || hero.dead) continue;
+      const past = g.slam === 'x' ? hb.x > g.x + g.w + 28 : g.slam === 'y' ? hb.y > g.y + g.h + 40 : hb.y < g.y - 40;
+      if (past) { g.slammed = true; this.applyGates(false); }
+    }
+    // a run's exit (old exit rooms, where no join is authored): step into it
+    const X = w.level.join && w.level.join.out ? null : w.level.exit;
     if (X && !this.exiting && !hero.dead && Math.abs(hb.x - X.x) < 10 && Math.abs(hb.y + hb.hh - X.y) < 10) { this.exiting = true; w.exitReached = true; sfx.shrine(); }
 
     // found words: stand by the remains or a tablet to read it (once per visit)

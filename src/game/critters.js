@@ -5,7 +5,7 @@
 // touches combat. Drawn on the fine pixel grid (half a world pixel).
 const T = 8;
 function seeded(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-const SOLIDC = '#-=x:';
+const SOLIDC = '#M-=x:';
 
 export class Critters {
   constructor(world) {
