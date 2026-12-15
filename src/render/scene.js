@@ -9,6 +9,7 @@
 //   [entities drawn by Renderer]
 //   motes, embers, additive lights, foreground foliage
 import { BACKDROP, BACKDROP_W, BACKDROP_H } from './backdrop-data.js';
+import { Layers, LOOKS } from './layers.js';
 
 export const VW = 320, VH = 180;   // the view, in world units
 
@@ -21,15 +22,29 @@ export const SC = {
   warm: '#ffcf8a', warmD: '#e08a4a',
 };
 
+// Per-biome stone (a full palette swap of the stone tones, not a wash):
+// the Yard keeps the moonlit violet; the Bridge is cold blue-grey; the Well
+// wet green-black with moss; the Shaft dusty brown; the Rampart pale
+// weathered violet; the Hall old red-brown brick.
+const SC_BASE = null;
+export const STONE = {
+  bridge: { stone: '#262a36', stoneD: '#1a1d27', mortar: '#0e1016', stoneL: '#373d4e', stoneT: '#56607a', speck: '#2c3140', stoneH: '#7c88a2', grass: '#8f9cb0', grassD: '#5a6478' },
+  well: { stone: '#1f2726', stoneD: '#151b1b', mortar: '#0a0e0e', stoneL: '#2c3836', stoneT: '#45584f', speck: '#243030', stoneH: '#6d8a7c', grass: '#6a8a5e', grassD: '#3e5a3c', ivy: '#1a2a20', ivyL: '#24382a', leaf: '#34503a' },
+  shaft: { stone: '#2a231f', stoneD: '#1d1815', mortar: '#0f0c0a', stoneL: '#3d332c', stoneT: '#5e4e40', speck: '#322a24', stoneH: '#8a735e', grass: '#8a7a62', grassD: '#5a4c3c' },
+  rampart: { stone: '#2e2538', stoneD: '#211a29', mortar: '#130e18', stoneL: '#45384f', stoneT: '#685670', speck: '#372d40', stoneH: '#8e7a96' },
+  hall: { stone: '#2e1d22', stoneD: '#211418', mortar: '#12090c', stoneL: '#432a30', stoneT: '#66404a', speck: '#372227', stoneH: '#94646e', grass: '#8a6a6a', grassD: '#5a4044' },
+};
+void SC_BASE;
+
 // Per-biome look for generated runs: a light grade over the stone, and for
 // indoor biomes the colours of the back wall.
 export const BIOME_LOOK = {
-  yard: { grade: 'rgba(120,110,150,0.06)' },
-  bridge: { grade: 'rgba(90,120,170,0.12)' },
-  well: { grade: 'rgba(60,120,110,0.10)', indoor: true, back: '#15191b', backD: '#0e1113', backL: '#1d2427' },
-  shaft: { grade: 'rgba(150,100,60,0.07)', indoor: true, back: '#1a1512', backD: '#110d0b', backL: '#241d18' },
-  rampart: { grade: 'rgba(110,100,170,0.10)' },
-  hall: { grade: 'rgba(150,50,70,0.09)', indoor: true, back: '#1c1219', backD: '#130c11', backL: '#2a1a24' },
+  yard: { grade: 'rgba(120,110,150,0.03)' },
+  bridge: { grade: 'rgba(90,120,170,0.04)' },
+  well: { grade: 'rgba(60,120,110,0.04)', indoor: true, back: '#15191b', backD: '#0e1113', backL: '#1d2427' },
+  shaft: { grade: 'rgba(150,100,60,0.03)', indoor: true, back: '#1a1512', backD: '#110d0b', backL: '#241d18' },
+  rampart: { grade: 'rgba(110,100,170,0.03)' },
+  hall: { grade: 'rgba(150,50,70,0.04)', indoor: true, back: '#1c1219', backD: '#130c11', backL: '#2a1a24' },
 };
 
 function seeded(seed) {
@@ -70,6 +85,10 @@ export class Scene {
     if (!this.backdrop) { this.backdrop = new Image(); this.backdrop.src = BACKDROP; }
     if (!this.fogA) this.buildFog();
     if (!this.glowWarm) this.buildGlows();
+    this.layers = world.level.biome && LOOKS[world.level.biome] ? new Layers(world.level) : null;
+    // stone tones for this level (restored to the default for the classic keep and the arena)
+    if (!this.scDefault) this.scDefault = { ...SC };
+    Object.assign(SC, this.scDefault, STONE[world.level.biome] || {});
     this.buildLevel(world);
   }
 
@@ -148,9 +167,9 @@ export class Scene {
           const by0 = y, by1 = Math.min(y0 + h, y + bh - 1);
           if (bx1 - bx0 >= 1 && by1 - by0 >= 1) {
             const roll = rnd();
-            if (roll < 0.025) { P(bx0, by0, '#0c0811', bx1 - bx0, by1 - by0); P(bx0, by0, SC.stoneD, bx1 - bx0, 1); }
+            if (roll < 0.025) { P(bx0, by0, SC.mortar, bx1 - bx0, by1 - by0); P(bx0, by0, SC.stoneD, bx1 - bx0, 1); }
             else {
-              const tone = roll < 0.3 ? SC.stone : roll < 0.55 ? SC.speck : roll < 0.8 ? SC.stoneD : roll < 0.9 ? '#251c2d' : SC.stone;
+              const tone = roll < 0.3 ? SC.stone : roll < 0.55 ? SC.speck : roll < 0.8 ? SC.stoneD : roll < 0.9 ? SC.speck : SC.stone;
               // the brick fills half the mortar gap, so mortar is a fine 1-pixel line
               g.fillStyle = tone; g.fillRect(bx0, by0, bx1 - bx0 + 0.5, by1 - by0 + 0.5);
               grain(bx0, by0, bx1 - bx0 + 0.5, by1 - by0 + 0.5, tone);
@@ -207,31 +226,6 @@ export class Scene {
         if (rnd() < 0.15) vx += rnd() < 0.5 ? -1 : 1;
       }
     };
-
-    // Indoors (generated runs), the rooms have a back wall: big dim blocks in
-    // shadow, with pilasters, so you're inside a building, not in front of the sky.
-    const BIOME = BIOME_LOOK[L.biome] || null;
-    if (L.grid && BIOME && BIOME.indoor) {
-      const G = L.grid, T = 8;
-      for (let y = 0; y < G.H; y++) {
-        let x = 0;
-        while (x < G.W) {
-          if ('#-=x:'.includes(G.rows[y][x])) { x++; continue; }
-          let e = x; while (e < G.W && !'#-=x:'.includes(G.rows[y][e])) e++;
-          P(x * T, y * T, BIOME.back, (e - x) * T, T);
-          x = e;
-        }
-      }
-      // block courses and pilasters, all in the back wall's own dim tones
-      for (let y = 0; y < G.H; y++) for (let x = 0; x < G.W; x++) {
-        if ('#-=x:'.includes(G.rows[y][x])) continue;
-        const px = x * T, py = y * T;
-        if (y % 2 === 0) P(px, py, BIOME.backD, T, 1);
-        if ((x + (y % 4 < 2 ? 0 : 1)) % 3 === 0) P(px, py, BIOME.backD, 1, T);
-        if (x % 12 === 0) { P(px, py, BIOME.backL, 2, T); P(px + 2, py, BIOME.backD, 1, T); }
-        if (rnd() < 0.04) P(px + 2, py + 2, BIOME.backL, 2, 1);
-      }
-    }
 
     for (const s of solids) {
       const x0 = Math.max(0, s.x), x1 = Math.min(L.w, s.x + s.w), y0 = Math.max(0, s.y), y1 = Math.min(L.h, s.y + s.h);
@@ -400,6 +394,10 @@ export class Scene {
   drawBack(g, world, t, cam, RS) {
     if (this.levelId !== world.level.id + ':' + world.levelSerial) this.build(world);
     const L = world.level;
+    if (this.layers) {
+      // generated runs: layered parallax background on the fine pixel grid
+      this.layers.drawBack(g, cam);
+    } else {
     g.setTransform(RS, 0, 0, RS, 0, 0);
     g.fillStyle = '#16101d'; g.fillRect(0, 0, VW, VH);
     // the painted backdrop scrolls a quarter as fast as the camera (it's far away)
@@ -417,6 +415,7 @@ export class Scene {
     g.globalAlpha = 0.5;
     g.drawImage(this.fogA, Math.round(-fa), fyb); g.drawImage(this.fogA, Math.round(VW * 2 - fa), fyb);
     g.globalAlpha = 1;
+    }
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
     // only the visible part of the level canvas
     const sx = Math.max(0, Math.floor(cam.x) - 2), sy = Math.max(0, Math.floor(cam.y) - 2);
@@ -581,7 +580,7 @@ export class Scene {
     g.fillStyle = 'rgba(200,190,230,0.35)';
     for (const m of this.motes) {
       const x = ((m.x + t * m.s - cam.x * 0.3) % VW + VW) % VW, y = ((m.y + Math.sin(t * 0.7 + m.p) * 6 - t * m.s * 0.3 - cam.y * 0.3) % VH + VH * 4) % VH;
-      g.fillRect(Math.round(x), Math.round(y), 1, 1);
+      g.fillRect(Math.round(x * 2) / 2, Math.round(y * 2) / 2, 0.5, 0.5);
     }
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
     const L = world.level;
@@ -611,5 +610,6 @@ export class Scene {
     const sx = Math.max(0, Math.floor(cam.x) - 2), sy = Math.max(0, Math.floor(cam.y) - 2);
     const sw = Math.min(L.w - sx, VW + 6), sh = Math.min(L.h - sy, VH + 6);
     if (sw > 0 && sh > 0) g.drawImage(this.fg, sx, sy, sw, sh, sx, sy, sw, sh);
+    if (this.layers) { this.layers.drawFront(g, cam, t); g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS); }
   }
 }
