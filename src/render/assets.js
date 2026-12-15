@@ -1,7 +1,7 @@
 // Generated biome art (processed by tools/process_art.py onto the fine pixel grid).
 // Loaded in the background at startup; a level built before its art arrives is
 // rebuilt once it does.
-export const ART_BIOMES = ['yard', 'bridge', 'well'];
+export const ART_BIOMES = ['yard', 'bridge', 'well', 'shaft'];
 import { ART_DATA } from './art-data.js';
 const BASE = 'art/generated/';
 // baked copies first (tools/bake_art.py), the files themselves as a fallback
@@ -34,7 +34,7 @@ export function loadBiomeArt(biome) {
   if (ART[biome] || !ART_BIOMES.includes(biome) || typeof Image === 'undefined') return Promise.resolve(ART[biome] || null);
   const dir = BASE + biome + '/';
   return getJSON(dir + 'manifest.json').then(async (man) => {
-    const names = new Set(['far.png', 'mid.png', 'near.png', 'ground.png']);
+    const names = new Set(['far', 'mid', 'near', 'ground'].filter((k) => man[k]).map((k) => k + '.png'));
     if (man.sky && man.sky.overlay) names.add(man.sky.overlay);
     if (man.back) names.add('back.png');
     for (const list of Object.values(man.edges || {})) for (const e of list) names.add(e.img);

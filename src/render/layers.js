@@ -59,7 +59,8 @@ export class Layers {
     this.rnd = seeded(level.depth * 977 + 13);
     this.groundY = level.spawn ? level.spawn.y + 10 : level.h * 0.7;
     this.art = ART[level.biome] || null;
-    if (this.art && this.art.man.back) this.buildIndoorArt();
+    if (this.art && this.art.man.vertical) this.buildVerticalArt();
+    else if (this.art && this.art.man.back) this.buildIndoorArt();
     else if (this.art && this.look.out) this.buildOutdoorArt();
     else if (this.look.out) this.buildOutdoor(); else this.buildIndoor();
   }
@@ -225,6 +226,25 @@ export class Layers {
     ];
   }
 
+  // ---------- vertical (the Shaft), from the biome's art ----------
+  // every layer tiles both ways and scrolls with the climb: the back wall barely
+  // moves, the scaffolds in front of it move more; the further, the more they
+  // take on the back wall's colour
+  buildVerticalArt() {
+    // the haze is darker than the wall, so the playfield's planks and ledges stay the brightest thing
+    const { man, img } = this.art, hz = man.back.avg.map((v) => Math.round(v * 0.55));
+    const haze = (im, k) => {
+      const c = mk(im.width, im.height), cg = c.getContext('2d');
+      cg.drawImage(im, 0, 0);
+      cg.globalCompositeOperation = 'source-atop'; cg.fillStyle = `rgba(${hz[0]},${hz[1]},${hz[2]},${k})`; cg.fillRect(0, 0, c.width, c.height);
+      return c;
+    };
+    this.strips = [{ c: haze(img['back.png'], 0.35), f: 0.06, center: true }];
+    this.strips.push({ c: haze(img['far.png'], 0.55), f: 0.16, center: true });
+    this.strips.push({ c: haze(img['mid.png'], 0.36), f: 0.34, center: true });
+    if (img['near.png']) this.strips.push({ c: img['near.png'], f: 0.58, center: true });
+  }
+
   // ---------- indoor ----------
   buildIndoor() {
     const P = this.look;
@@ -317,7 +337,8 @@ export class Layers {
         oy = Math.round(ref + (ground - ref) * k + s.drop - s.c.height);
       } else oy = Math.round(((this.groundY - cam.y) * s.f + 180 * s.base) * 2 - s.c.height + 60 * (1 - s.f));
       const x0 = ((ox % w) + w) % w - w;
-      const rows = s.center ? [oy - s.c.height, oy, oy + s.c.height, oy + 2 * s.c.height] : [oy];
+      const rows = [oy];
+      if (s.center) { rows.length = 0; for (let y = oy - s.c.height; y < FH; y += s.c.height) rows.push(y); }
       for (const y of rows) for (let x = x0; x < FW; x += w) g.drawImage(s.c, x, y);
       if (!s.center && oy + s.c.height < FH) {
         // the strip's base continues down to the bottom of the view

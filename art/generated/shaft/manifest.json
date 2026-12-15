@@ -1,0 +1,23 @@
+{
+ "back": {
+  "w": 207,
+  "h": 155,
+  "tile": true,
+  "avg": [
+   54,
+   45,
+   50
+  ]
+ },
+ "far": {
+  "w": 282,
+  "h": 267,
+  "tile": true
+ },
+ "mid": {
+  "w": 271,
+  "h": 204,
+  "tile": true
+ },
+ "vertical": true
+}

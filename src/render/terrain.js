@@ -76,7 +76,8 @@ export function* drawTerrainSteps(canvas, L) {
   const M0 = MATS[L.biome];
   if (!M0 || !L.grid) return false;
   // generated art for this biome: the body is its ground texture, the edges its pieces
-  const art = ART[L.biome] || null;
+  // (a biome whose art is still partial, backgrounds only, keeps its drawn terrain)
+  const art = ART[L.biome] && ART[L.biome].man.ground ? ART[L.biome] : null;
   const M = art ? { ...M0, body: 'art', cap: 'art', under: 'art', erode: 0 } : M0;
   const GT = art ? pixels(art.img['ground.png']) : null;
   const G = L.grid, W = G.W, H = G.H;
