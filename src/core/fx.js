@@ -22,11 +22,22 @@ export class Camera {
     const L = world.level;
     let x0 = 0, y0 = 0, x1 = L.w, y1 = L.h;
     const enc = world.director && world.director.current && world.director.current();
+    const hb = world.hero.body;
+    // frame the fight (keep the area's walls in view) only while the hero is in
+    // or near that area. Unsealed areas (the Shaft, the Rampart) can be left
+    // mid-fight by climbing or dropping, and the camera must go with him.
     if (enc) {
-      // frame the fight: keep the area's walls in view, with a small margin
-      const a = enc.area, m = 20;
-      x0 = Math.max(x0, a.x - m); x1 = Math.min(x1, a.x + a.w + m); y0 = Math.max(y0, a.y - m - 40); y1 = Math.min(y1, a.y + a.h + m + 30);
+      const a = enc.area, m = 20, near = 40;
+      const inside = hb.x > a.x - near && hb.x < a.x + a.w + near && hb.y > a.y - near && hb.y < a.y + a.h + near;
+      if (inside) {
+        x0 = Math.max(x0, a.x - m); x1 = Math.min(x1, a.x + a.w + m); y0 = Math.max(y0, a.y - m - 40); y1 = Math.min(y1, a.y + a.h + m + 30);
+      }
     }
+    // hard rule: whatever framing applies, the allowed box always contains the
+    // hero with room around him, so he can never leave the screen
+    const vw = this.vw, vh = this.vh;
+    x0 = Math.min(x0, Math.max(0, hb.x - vw * 0.3)); x1 = Math.max(x1, Math.min(L.w, hb.x + vw * 0.3));
+    y0 = Math.min(y0, hb.y - vh * 0.3); y1 = Math.max(y1, hb.y + vh * 0.3);
     return { x0, y0, x1, y1 };
   }
   target(world) {
@@ -50,6 +61,11 @@ export class Camera {
     const fastY = T.sy < this.vh * 0.2 || T.sy > this.vh * 0.8;
     this.x += (T.x - this.x) * Math.min(1, dt * 5);
     this.y += (T.y - this.y) * Math.min(1, dt * (fastY ? 9 : 3.5));
+    // never let the smoothing lag behind a very fast fall, rise or fling:
+    // the hero's whole body stays at least a few pixels inside the frame
+    const mx = 16, mt = 26, mb = 16;
+    this.x = Math.max(hb.x + mx - this.vw, Math.min(hb.x - mx, this.x));
+    this.y = Math.max(hb.y + mb - this.vh, Math.min(hb.y - mt, this.y));
   }
   snap(world) {
     this.look = world.hero.facing * 14; this.groundY = world.hero.body.y;
