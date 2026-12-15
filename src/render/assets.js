@@ -34,4 +34,29 @@ export function loadBiomeArt(biome) {
   }).catch(() => null);
 }
 export function onArt(cb) { waiting.add(cb); }
-export function preloadAll() { for (const b of ART_BIOMES) loadBiomeArt(b); }
+export function preloadAll() { for (const b of ART_BIOMES) loadBiomeArt(b); loadProps(); }
+
+// Props (one sheet, used in every biome): crate, cage, lantern, banner, shrine,
+// statue, relic icons, candles, pipe, exit archway, tablet.
+export const PROPS = { ready: false, img: {}, man: null };
+export function loadProps() {
+  if (PROPS.ready || PROPS.loading || typeof Image === 'undefined') return;
+  PROPS.loading = true;
+  fetch(BASE + 'props/manifest.json').then((r) => r.json()).then(async (man) => {
+    await Promise.all(Object.keys(man).map((n) => loadImg(BASE + 'props/' + n + '.png').then((i) => { PROPS.img[n] = i; })));
+    PROPS.man = man; PROPS.ready = true;
+    for (const cb of waiting) cb('*props');
+  }).catch(() => { PROPS.loading = false; });
+}
+// draw a prop at fine density under the world transform (1 sprite pixel = half a world pixel)
+// anchor: 'bottom' (feet at y), 'top' (hangs from y) or 'center'
+export function drawProp(g, name, x, y, anchor = 'bottom', flip = false) {
+  const im = PROPS.img[name];
+  if (!im) return false;
+  const w = im.width / 2, h = im.height / 2;
+  const sx = Math.round((x - w / 2) * 2) / 2;
+  const sy = Math.round((anchor === 'bottom' ? y - h : anchor === 'top' ? y : y - h / 2) * 2) / 2;
+  if (!flip) g.drawImage(im, sx, sy, w, h);
+  else { g.save(); g.translate(sx + w, sy); g.scale(-1, 1); g.drawImage(im, 0, 0, w, h); g.restore(); }
+  return true;
+}

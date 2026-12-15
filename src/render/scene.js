@@ -11,7 +11,8 @@
 import { BACKDROP, BACKDROP_W, BACKDROP_H } from './backdrop-data.js';
 import { Layers, LOOKS } from './layers.js';
 import { drawTerrain } from './terrain.js';
-import { onArt, preloadAll } from './assets.js';
+import { onArt, preloadAll, drawProp, PROPS } from './assets.js';
+import { fineChain, F as FP, IRON } from './fine.js';
 
 export const VW = 320, VH = 180;   // the view, in world units
 
@@ -83,7 +84,7 @@ export class Scene {
   constructor() {
     this.levelId = null;
     preloadAll();
-    onArt((biome) => { if (this.biome === biome) this.levelId = null; });   // rebuild with the art
+    onArt((biome) => { if (this.biome === biome || biome === '*props') this.levelId = null; });   // rebuild with the art
   }
 
   build(world) {
@@ -308,12 +309,23 @@ export class Scene {
       P(dx - 1, top, SC.stoneL, 1, 24); P(dx + 12, top, SC.stoneD, 1, 24);
     }
     // arrow-slit windows
-    for (const wdw of L.decor.windows || []) { P(wdw.x, wdw.y, '#0e0a12', 3, 10); P(wdw.x, wdw.y - 1, SC.stoneT, 3, 1); }
+    for (const wdw of L.decor.windows || []) {
+      H(wdw.x, wdw.y, '#0e0a12', 3, 10); H(wdw.x + 0.5, wdw.y - 0.5, '#0e0a12', 2, 0.5); H(wdw.x + 1, wdw.y - 1, '#0e0a12', 1, 0.5);
+      H(wdw.x - 0.5, wdw.y + 10, SC.stoneT, 4, 0.5); H(wdw.x - 0.5, wdw.y, SC.stoneL, 0.5, 10); H(wdw.x + 3, wdw.y, SC.stoneD, 0.5, 10);
+    }
     // spikes
+    // spikes: iron stakes on the fine grid, lit on the moon side, stained at the tips, in a dark trough
     for (const sp of world.spikes) {
-      P(sp.x, sp.y + sp.h - 2, '#3a1018', sp.w, 2);
-      for (let x = sp.x + 1; x < sp.x + sp.w - 3; x += 5) {
-        for (let k = 0; k < sp.h; k++) { const half = Math.floor((k / sp.h) * 2.5); P(x + 2 - half, sp.y + k, k < 2 ? '#b0303c' : k < 4 ? SC.ironL : SC.iron, half * 2 + 1, 1); }
+      H(sp.x, sp.y + sp.h - 2, '#2a0c12', sp.w, 2); H(sp.x, sp.y + sp.h - 2, '#4a1620', sp.w, 0.5);
+      for (let x = sp.x + 1, i = 0; x < sp.x + sp.w - 3; x += 4, i++) {
+        const hgt = sp.h * 2 - (i % 3 === 1 ? 3 : 0);          // in fine rows
+        for (let k = 0; k < hgt; k++) {
+          const half = Math.floor((k / hgt) * 3);               // 0..2 fine px either side
+          const y = sp.y + sp.h - hgt / 2 + k / 2, col = k < 3 ? (k < 1 ? '#d04a52' : '#8a2430') : SC.iron;
+          H(x + 1.5 - half * 0.5, y, col, half + 1, 0.5);
+          H(x + 1.5 - half * 0.5, y, k < 3 ? col : SC.ironL, 0.5, 0.5);   // lit left edge
+          if (half > 0) H(x + 1.5 + half * 0.5, y, k < 3 ? col : SC.ironD, 0.5, 0.5);
+        }
       }
     }
     // rubble along walkable tops
@@ -328,6 +340,7 @@ export class Scene {
     }
     // statues: a hooded figure leaning on a spear
     for (const st of L.decor.statues || []) {
+      if (drawProp(g, 'statue', st.x, st.y, 'bottom', (st.x | 0) % 2 === 0)) continue;
       const x = st.x - 7, y = st.y;
       P(x + 1, y - 4, SC.stoneD, 12, 4); P(x + 2, y - 26, SC.stone, 10, 22);
       P(x + 3, y - 32, SC.stone, 7, 7); P(x + 4, y - 33, SC.stone, 5, 1); P(x + 5, y - 30, '#0e0a12', 3, 3);
@@ -338,6 +351,7 @@ export class Scene {
     for (const b of L.decor.braziers || []) { P(b.x - 5, b.y - 6, SC.ironD, 10, 3); P(b.x - 4, b.y - 3, SC.ironD, 1, 3); P(b.x + 3, b.y - 3, SC.ironD, 1, 3); P(b.x - 5, b.y - 6, SC.iron, 10, 1); }
     // banners: torn deep red cloth with a star emblem
     for (const b of L.decor.banners || []) {
+      if (drawProp(g, 'banner', b.x, b.y - 1, 'top')) continue;
       const x = b.x - 7;
       P(x - 1, b.y, SC.ironD, 16, 2);
       for (let y = 0; y < b.h; y++) {
@@ -374,6 +388,7 @@ export class Scene {
     // found words: a fallen Keeper's remains, or a carved tablet (fine grid)
     for (const lo of L.lore || []) {
       const x = lo.x, y = lo.y;
+      if (lo.kind === 'tablet' && drawProp(g, 'tablet', x, y)) continue;
       if (lo.kind === 'tablet') {
         H(x - 4, y - 9, SC.stoneD, 8, 9); H(x - 3.5, y - 9.5, SC.stoneL, 7, 0.5); H(x - 4, y - 9, SC.stoneL, 0.5, 9);
         for (let k = 0; k < 4; k++) H(x - 2.5, y - 7.5 + k * 1.5, SC.mortar, 2 + ((k * 7) % 4), 0.5);
@@ -387,8 +402,8 @@ export class Scene {
       }
     }
     // candles, pipes, rubble (generated rooms)
-    for (const cd of L.decor.candles || []) { P(cd.x - 4, cd.y - 3, '#d8cbb4', 2, 3); P(cd.x - 1, cd.y - 5, '#e6dcc6', 2, 5); P(cd.x + 2, cd.y - 2, '#cbbca4', 2, 2); }
-    for (const pp of L.decor.pipes || []) { P(pp.x - 6, pp.y - 2, '#3a3d3a', 12, 5); P(pp.x - 6, pp.y - 2, '#5f6660', 12, 1); P(pp.x - 2, pp.y + 3, '#2a2d2a', 4, 3); P(pp.x - 1, pp.y + 6, '#4a6a62', 2, 1); }
+    for (const cd of L.decor.candles || []) { if (drawProp(g, 'candles', cd.x, cd.y)) continue; P(cd.x - 4, cd.y - 3, '#d8cbb4', 2, 3); P(cd.x - 1, cd.y - 5, '#e6dcc6', 2, 5); P(cd.x + 2, cd.y - 2, '#cbbca4', 2, 2); }
+    for (const pp of L.decor.pipes || []) { if (drawProp(g, 'pipe', pp.x, pp.y, 'center', pp.x % 16 < 8)) continue; P(pp.x - 6, pp.y - 2, '#3a3d3a', 12, 5); P(pp.x - 6, pp.y - 2, '#5f6660', 12, 1); P(pp.x - 2, pp.y + 3, '#2a2d2a', 4, 3); P(pp.x - 1, pp.y + 6, '#4a6a62', 2, 1); }
     for (const r of L.decor.rubble || []) { P(r.x - 5, r.y - 3, SC.stone, 6, 3); P(r.x - 5, r.y - 3, SC.stoneL, 6, 1); P(r.x + 1, r.y - 2, SC.stoneD, 4, 2); P(r.x - 2, r.y - 5, SC.speck, 3, 2); }
     // each biome has its own light: a soft grade over its stone
     if (L.biome && BIOME_LOOK[L.biome]) {
@@ -462,10 +477,11 @@ export class Scene {
       kick.v += (-kick.a * 9 - kick.v * 1.6) * (1 / 60); kick.a += kick.v * (1 / 60);
       this.swayKick.set(key, kick);
       let px = x, py = top;
-      for (let k = 0; k < len; k += 2) {
-        const off = (Math.sin(t * 1.3 + phase) * 2 + kick.a * 10) * (k / len);
-        px = x + off; py = top + k;
-        P(px, py, k % 4 ? SC.iron : SC.ironD);
+      for (let k = 0; k < len; k += 5) {
+        const k2 = Math.min(len, k + 5);
+        const o1 = (Math.sin(t * 1.3 + phase) * 2 + kick.a * 10) * (k / len), o2 = (Math.sin(t * 1.3 + phase) * 2 + kick.a * 10) * (k2 / len);
+        fineChain(g, x + o1, top + k, x + o2, top + k2);
+        px = x + o2; py = top + k2;
       }
       return { x: px, y: py };
     };
@@ -475,6 +491,8 @@ export class Scene {
       if (!vis(l.x, l.top + l.len)) return;
       const end = sway(l.x, l.top, l.len, i * 1.7 + 0.5);
       const x = Math.round(end.x), y = Math.round(end.y);
+      const flick0 = 0.85 + 0.15 * Math.sin(t * 13 + i) * Math.sin(t * 7.3 + i * 2);
+      if (drawProp(g, 'lantern', end.x, end.y, 'top')) { this.lanternPos.push({ x: end.x, y: end.y + 8, flick: flick0 }); return; }
       P(x - 3, y + 1, SC.ironD, 7, 1); P(x - 2, y + 2, SC.ironD, 5, 7); P(x - 3, y + 9, SC.ironD, 7, 1);
       const flick = 0.85 + 0.15 * Math.sin(t * 13 + i) * Math.sin(t * 7.3 + i * 2);
       P(x - 1, y + 3, flick > 0.92 ? '#fff0c8' : SC.warm, 3, 5); P(x, y + 4, '#fff6dc', 1, 2);
@@ -488,7 +506,7 @@ export class Scene {
       }
     }
     // ring support chains
-    for (const r of world.rings) if (vis(r.x, r.y)) for (let y = r.hangFrom; y < r.y - r.r; y += 2) P(r.x, y, (y / 2) % 2 ? SC.iron : SC.ironD);
+    for (const r of world.rings) if (vis(r.x, r.y) && !r.plant && r.hangFrom < r.y - r.r) fineChain(g, r.x, r.hangFrom, r.x, r.y - r.r - 0.5);
     // cracked stone (breakable): rough blocks with a lit jagged crack running through
     for (const b of world.breakables) {
       if (b.broken || !vis(b.x, b.y)) continue;
@@ -502,15 +520,20 @@ export class Scene {
       const down = Math.round(gt.h * gt.anim);
       if (down <= 0) continue;
       const y1 = gt.y + down;
+      // round iron bars (dark, mid, a lit edge) on the fine grid, riveted cross bands, pointed feet
       for (let x = gt.x + 1; x < gt.x + gt.w - 1; x += 3) {
-        P(x, gt.y, SC.ironDD, 2, down); P(x, gt.y, SC.iron, 1, down);
-        for (let k = 0; k < 3; k++) P(x, y1 - 1 - k, k === 0 ? SC.ironL : SC.iron, 2, 1);   // spiked feet
+        FP(g, x, gt.y, IRON.dark, 3, down * 2); FP(g, x, gt.y, IRON.mid, 2, down * 2); FP(g, x, gt.y, IRON.lit, 1, down * 2);
+        FP(g, x, y1 - 0.5, IRON.mid, 3, 1); FP(g, x + 0.5, y1, IRON.lit, 1, 2); FP(g, x + 0.5, y1 + 1, IRON.mid, 1, 1);   // spiked foot
       }
-      for (let y = y1 - 10; y > gt.y; y -= 14) { P(gt.x, y, SC.ironD, gt.w, 2); P(gt.x, y, SC.ironL, gt.w, 1); }
+      for (let y = y1 - 10; y > gt.y; y -= 14) {
+        FP(g, gt.x, y, IRON.dark, gt.w * 2, 4); FP(g, gt.x, y, IRON.mid, gt.w * 2, 3); FP(g, gt.x, y, IRON.lit, gt.w * 2, 1);
+        for (let x = gt.x + 1.5; x < gt.x + gt.w - 1; x += 3) FP(g, x, y + 0.5, IRON.hi);   // rivets
+      }
     }
     // shrines: a stone bowl; lit ones burn pale
     for (const s of world.shrines) {
       if (!vis(s.x, s.y)) continue;
+      if (drawProp(g, s.lit ? 'shrine' : 'shrine_off', s.x, s.y)) continue;
       P(s.x - 7, s.y - 4, SC.stoneD, 14, 4); P(s.x - 6, s.y - 8, SC.stone, 12, 4); P(s.x - 6, s.y - 8, SC.stoneT, 12, 1);
       P(s.x - 2, s.y - 4, SC.stoneL, 4, 4);
       if (s.lit) {
@@ -523,20 +546,26 @@ export class Scene {
     // water: a dark surface with a moving glint
     for (const wt of dec.water || []) {
       if (!vis(wt.x, wt.y)) continue;
-      P(wt.x, wt.y, '#1d3a3a', 8, 3); P(wt.x, wt.y, '#3e6a66', 8, 1);
-      const gx = Math.floor((t * 6 + wt.x * 0.37) % 8); P(wt.x + gx, wt.y, '#a8d0c8', 1, 1);
+      FP(g, wt.x, wt.y, '#1d3a3a', 16, 6); FP(g, wt.x, wt.y + 1, '#264a48', 16, 1);
+      for (let k = 0; k < 16; k++) FP(g, wt.x + k * 0.5, wt.y + (Math.sin(t * 2.2 + (wt.x + k * 0.5) * 0.6) > 0.3 ? 0 : 0.5), '#3e6a66');   // a small swell
+      const gx = ((t * 6 + wt.x * 0.37) % 8); FP(g, wt.x + gx, wt.y, '#a8d0c8', 2, 1);
     }
     // candle flames
     this.candlePos = [];
     (dec.candles || []).forEach((cd, i) => {
       if (!vis(cd.x, cd.y)) return;
-      const f = Math.sin(t * 11 + i * 2.1) > 0.3 ? 1 : 0;
-      P(cd.x, cd.y - 7 - f, '#ffd38a', 1, 2); P(cd.x - 3, cd.y - 4, '#ffc070'); P(cd.x + 3, cd.y - 3, '#ffc070');
+      if (!PROPS.ready) { const f = Math.sin(t * 11 + i * 2.1) > 0.3 ? 1 : 0; P(cd.x, cd.y - 7 - f, '#ffd38a', 1, 2); P(cd.x - 3, cd.y - 4, '#ffc070'); P(cd.x + 3, cd.y - 3, '#ffc070'); }
       this.candlePos.push({ x: cd.x, y: cd.y - 6, k: 0.8 + 0.2 * Math.sin(t * 9 + i) });
     });
     // a run's exit: a stone archway with the next biome's pale light beyond it
     const X = L.exit;
-    if (X && vis(X.x, X.y)) {
+    if (X && vis(X.x, X.y) && PROPS.ready) {
+      drawProp(g, 'exit', X.x, X.y);
+      for (let i = 0; i < 5; i++) {                                // motes drifting up through the light
+        const ph = (t * 0.5 + i * 0.2) % 1;
+        g.fillStyle = ph < 0.8 ? '#f0eaff' : '#b8a8e0'; g.fillRect(Math.round((X.x - 6 + ((i * 7) % 12)) * 2) / 2, Math.round((X.y - 2 - ph * 18) * 2) / 2, 0.5, 0.5);
+      }
+    } else if (X && vis(X.x, X.y)) {
       const x = Math.round(X.x), y = Math.round(X.y);
       P(x - 10, y - 30, SC.stoneD, 20, 30);                       // the frame
       P(x - 10, y - 30, SC.stoneT, 20, 1); P(x - 10, y - 30, SC.stoneL, 1, 30); P(x + 9, y - 30, SC.mortar, 1, 30);
@@ -555,7 +584,7 @@ export class Scene {
     for (const r of world.relics) {
       if (r.taken || !world.relicVisible(r) || !vis(r.x, r.y)) continue;
       const y = Math.round(r.y + Math.sin((r.t || 0) * 3) * 2);
-      this.drawRelic(P, r.kind, Math.round(r.x), y, t);
+      if (!drawProp(g, 'relic_' + r.kind, r.x, r.y + Math.sin((r.t || 0) * 3) * 2, 'center')) this.drawRelic(P, r.kind, Math.round(r.x), y, t);
     }
     // doorway warnings: red eyes in the dark
     for (const [key, d] of Object.entries(L.doors || {})) {
@@ -567,21 +596,22 @@ export class Scene {
   }
 
   crackedArt(b) {
+    // built 1:1 at the fine density: blocks with lit tops, a jagged lit crack and dust in it
     const c = canvas(b.w * 2, b.h * 2), g = c.getContext('2d');
-    g.setTransform(2, 0, 0, 2, 0, 0);
     const rnd = seeded(b.x * 7 + b.y);
     const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
-    P(0, 0, SC.mortar, b.w, b.h);
-    for (let y = 0; y < b.h; y += 7) for (let x = (y / 7) % 2 ? -4 : 0; x < b.w; x += 9) {
-      P(Math.max(0, x), y, rnd() < 0.5 ? SC.stone : SC.speck, Math.min(8, b.w - Math.max(0, x)), 6);
-      P(Math.max(0, x), y, SC.stoneL, Math.min(8, b.w - Math.max(0, x)), 1);
+    P(0, 0, SC.mortar, c.width, c.height);
+    for (let y = 0, row = 0; y < c.height; y += 13, row++) for (let x = row % 2 ? -8 : 0; x < c.width; x += 17) {
+      const x0 = Math.max(0, x), w = Math.min(16, c.width - x0);
+      P(x0, y, rnd() < 0.5 ? SC.stone : SC.speck, w, 12);
+      P(x0, y, SC.stoneL, w, 1); P(x0, y, SC.stoneL, 1, 12); P(x0, y + 11, SC.stoneD, w, 1);
+      if (rnd() < 0.4) P(x0 + 3 + Math.floor(rnd() * 8), y + 3 + Math.floor(rnd() * 6), SC.stoneD, 2, 1);
     }
-    // a big jagged crack with pale dust in it: reads as "this will give"
-    let x = Math.floor(b.w / 2);
-    for (let y = 2; y < b.h - 2; y += 0.5) {
-      x += rnd() < 0.3 ? -0.5 : rnd() < 0.45 ? 0.5 : 0; x = Math.max(2, Math.min(b.w - 3, x));
-      P(x, y, '#050307', 0.5, 0.5); P(x + 0.5, y, '#8e7a8c', 0.5, 0.5);
-      if (rnd() < 0.06) { const dir = rnd() < 0.5 ? -0.5 : 0.5; for (let k = 1; k < 6; k++) P(x + dir * k, y + k * 0.5, '#050307', 0.5, 0.5); }
+    let x = Math.floor(c.width / 2);
+    for (let y = 3; y < c.height - 3; y++) {
+      x += rnd() < 0.3 ? -1 : rnd() < 0.45 ? 1 : 0; x = Math.max(3, Math.min(c.width - 4, x));
+      P(x, y, '#050307'); P(x + 1, y, '#8e7a8c');
+      if (rnd() < 0.06) { const dir = rnd() < 0.5 ? -1 : 1; for (let k = 1; k < 9; k++) P(x + dir * k, y + k, '#050307'); }
     }
     return c;
   }

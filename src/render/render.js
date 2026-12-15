@@ -50,6 +50,8 @@ for (const [k, src] of Object.entries(GEN)) {
 }
 import { drawText, textWidth } from './hud.js';
 import { PAL, heroPixels, gruntPixels, bladeFor } from './sprites.js';
+import { drawProp } from './assets.js';
+import { fineChain, drawRingFine } from './fine.js';
 import { KEEPER_PAL, KEEPER_UPPER, KEEPER_HIP, KEEPER_CX } from './keeper.js';
 import { Scene } from './scene.js';
 import { drawHud } from './hud.js';
@@ -119,6 +121,8 @@ export class Renderer {
   }
 
   px(x, y, c, w = 1, h = 1) { this.g.fillStyle = c; this.g.fillRect(Math.round(x), Math.round(y), w, h); }
+  // a FINE pixel (half a world pixel): x, y in world units, w, h in fine pixels
+  hp(x, y, c, w = 1, h = 1) { this.g.fillStyle = c; this.g.fillRect(Math.round(x * 2) / 2, Math.round(y * 2) / 2, w / 2, h / 2); }
 
   // slow motion: a dithered dark border closes in and the budget shows as a thin bar under the hero
   drawSlowmo(world) {
@@ -244,9 +248,9 @@ export class Renderer {
         const dir = arm === 0 ? 1 : arm === 1 ? -1 : (rnd() < 0.5 ? 1 : -1);
         const L = d.len * (arm === 2 ? 0.5 : 1);
         for (let k = 0; k < L; k++) {
-          this.px(x + d.nx, y + d.ny, '#7c6479');   // lit lip on the open side
-          this.px(x, y, '#060309');
-          if (k < 3) this.px(x - d.nx, y - d.ny, '#060309');
+          this.hp(x + d.nx * 0.5, y + d.ny * 0.5, '#7c6479');   // lit lip on the open side
+          this.hp(x, y, '#060309'); this.hp(x + tx * dir * 0.5, y + ty * dir * 0.5, '#060309');
+          if (k < 3) this.hp(x - d.nx * 0.5, y - d.ny * 0.5, '#060309');
           x += tx * dir + (rnd() - 0.5) * 1.2 - d.nx * (arm === 2 ? 0.6 : 0);
           y += ty * dir + (rnd() - 0.5) * 1.2 - d.ny * (arm === 2 ? 0.6 : 0);
         }
@@ -258,18 +262,16 @@ export class Renderer {
   drawRing(world) {
     for (const r of world.rings) {
       if (r.plant) {
-        // a driven iron spike with a ring-eye, standing out of the stone
-        const ex = Math.round(r.x + r.nx * 3), ey = Math.round(r.y + r.ny * 3);
-        for (let k = -2; k <= 3; k++) this.px(Math.round(r.x - r.nx * k), Math.round(r.y - r.ny * k), k < 0 ? PAL.ironD : PAL.iron);
-        this.px(ex - 1, ey - 1, PAL.ironL, 3, 1); this.px(ex - 1, ey + 1, PAL.iron, 3, 1); this.px(ex - 1, ey, PAL.iron); this.px(ex + 1, ey, PAL.ironL);
+        // a driven iron spike with a ring-eye, standing out of the stone (fine pixels)
+        for (let k = -4; k <= 6; k++) {
+          const x = r.x - r.nx * k * 0.5, y = r.y - r.ny * k * 0.5;
+          this.hp(x - 0.5, y - 0.5, k < 0 ? PAL.ironD : PAL.iron, 2, 2);
+          if (k >= 0) this.hp(x - 0.5 - r.ny * 0.5, y - 0.5 + r.nx * 0.5, '#8d8597');
+        }
+        drawRingFine(this.g, r.x + r.nx * 3.5, r.y + r.ny * 3.5, 1.5);
         continue;
       }
-      for (let a = 0; a < 28; a++) {
-        const t = (a / 28) * Math.PI * 2;
-        const x = r.x + Math.cos(t) * r.r, y = r.y + Math.sin(t) * r.r;
-        const lit = Math.sin(t) < -0.2 || Math.cos(t) < -0.6;
-        this.px(Math.floor(x), Math.floor(y), lit ? PAL.ironL : PAL.iron);
-      }
+      drawRingFine(this.g, r.x, r.y, r.r);
     }
   }
 
@@ -284,7 +286,9 @@ export class Renderer {
 
   drawCrate(c, time) {
     if (c.cage) { this.drawCage(c, time); return; }
-    const b = c.body, x = Math.round(b.x - 8), y = Math.round(b.y - 8);
+    const b = c.body;
+    if (drawProp(this.g, 'crate', b.x, b.y + 8)) { if (c.hooked) this.hp(b.x - 1, b.y - 8.5, PAL.ironL, 4, 1); return; }
+    const x = Math.round(b.x - 8), y = Math.round(b.y - 8);
     this.px(x, y, PAL.woodDD, 16, 16);
     this.px(x + 1, y + 1, PAL.wood, 14, 14);
     for (let i = 0; i < 3; i++) this.px(x + 1, y + 4 + i * 4, PAL.woodD, 14, 1);
@@ -299,12 +303,9 @@ export class Renderer {
     const b = c.body, x = Math.round(b.x - b.hw), y = Math.round(b.y - b.hh), w = b.hw * 2, h = b.hh * 2;
     if (c.hang && !c.cut) {
       const H2 = c.hang, tx = H2.ax + Math.sin(H2.th) * H2.len, ty = H2.ay + Math.cos(H2.th) * H2.len;
-      const n = Math.max(1, Math.round(H2.len / 3));
-      for (let i = 0; i <= n; i++) {
-        const px = H2.ax + (tx - H2.ax) * i / n, py = H2.ay + (ty - H2.ay) * i / n;
-        this.px(px, py, i % 2 ? PAL.ironL : PAL.iron, 1, i % 2 ? 2 : 1);
-      }
+      fineChain(this.g, H2.ax, H2.ay, tx, ty - 9);
     }
+    if (drawProp(this.g, 'cage', b.x, b.y + b.hh)) { if (c.hooked) this.hp(b.x - 1, b.y + b.hh - 28, '#ffffff', 4, 1); return; }
     this.px(x, y, '#1a1420', w, h);
     // bones inside
     this.px(x + 4, y + h - 5, '#b8a8a0', 6, 2); this.px(x + 9, y + h - 7, '#d8ccc4', 3, 3); this.px(x + 10, y + h - 6, '#1a1420', 1, 1);
@@ -605,32 +606,41 @@ export class Renderer {
     const ang = Math.atan2(h.y - ly[1], h.x - lx[1]);
     const spr = bladeFor(ang, chain.bladeFlip);
     const rk = chain.recoilKick || { x: 0, y: 0 };
-    this.g.drawImage(spr, Math.round(h.x - 20 + rk.x), Math.round(h.y - 20 + rk.y));
+    this.g.drawImage(spr, Math.round((h.x - 20 + rk.x) * 2) / 2, Math.round((h.y - 20 + rk.y) * 2) / 2, 40, 40);
     if (chain.state === 'tetherOut' || chain.state === 'tethered') {
       const t = chain.b.kind === 'free' ? chain.tail : null;
-      if (t) { this.px(t.x - 1, t.y - 1, PAL.iron, 3, 3); this.px(t.x, t.y, PAL.ironL); }
+      if (t) { this.hp(t.x - 1, t.y - 1, PAL.iron, 4, 4); this.hp(t.x - 1, t.y - 1, PAL.ironL, 2, 1); this.hp(t.x - 0.5, t.y - 0.5, '#1a141e', 2, 2); }
     }
   }
 
   drawParticles(world) {
+    const fine = (x, y, c, vx, vy, size) => {
+      // one fine pixel, a short fine streak along its motion, or a small plus for bigger bits
+      this.hp(x, y, c);
+      const sp = Math.hypot(vx || 0, vy || 0);
+      if (sp > 40) this.hp(x - (vx / sp) * 0.5, y - (vy / sp) * 0.5, c);
+      if (size >= 2) { this.hp(x + 0.5, y, c); this.hp(x - 0.5, y, c); this.hp(x, y + 0.5, c); this.hp(x, y - 0.5, c); }
+      if (size >= 3) { this.hp(x + 0.5, y + 0.5, c); this.hp(x - 0.5, y - 0.5, c); this.hp(x + 1, y, c); this.hp(x, y + 1, c); }
+    };
     for (const p of world.particles.list) {
       if (p.kind === 'ring') {
         const r = (1 - p.life / p.max) * 10 + 2;
-        for (let a = 0; a < 16; a++) {
-          const t = (a / 16) * Math.PI * 2;
-          this.px(p.x + Math.cos(t) * r, p.y + Math.sin(t) * r, p.color);
-        }
+        for (let a = 0; a < 40; a++) { const t = (a / 40) * Math.PI * 2; this.hp(p.x + Math.cos(t) * r, p.y + Math.sin(t) * r, p.color); }
         continue;
       }
       if (p.kind === 'streak') {
-        // a short pixel line trailing behind the particle
-        const sp = Math.hypot(p.vx, p.vy) || 1, L = Math.min(7, 1 + sp / 50);
-        for (let k = 0; k < L; k++) this.px(p.x - (p.vx / sp) * k, p.y - (p.vy / sp) * k, k < 2 ? p.color : '#c9a8a0');
+        const sp = Math.hypot(p.vx, p.vy) || 1, L = Math.min(14, 2 + sp / 25);
+        for (let k = 0; k < L; k++) this.hp(p.x - (p.vx / sp) * k * 0.5, p.y - (p.vy / sp) * k * 0.5, k < 4 ? p.color : '#c9a8a0');
         continue;
       }
-      if (p.kind === 'flash') { this.px(p.x - p.size, p.y - p.size, '#ffffff', p.size * 2 + 1, p.size * 2 + 1); continue; }
+      if (p.kind === 'flash') {
+        const r = p.size * 2 + 1;
+        for (let k = -r; k <= r; k++) { this.hp(p.x + k * 0.5, p.y, '#ffffff'); this.hp(p.x, p.y + k * 0.5, '#ffffff'); }
+        for (let k = -1; k <= 1; k++) for (let j = -1; j <= 1; j++) this.hp(p.x + k * 0.5, p.y + j * 0.5, '#ffffff');
+        continue;
+      }
       if (p.kind === 'spark' && p.life < p.max * 0.3 && Math.random() < 0.5) continue;
-      this.px(p.x, p.y, p.color, p.size, p.size);
+      fine(p.x, p.y, p.color, p.vx, p.vy, p.size);
     }
     for (const m of world.markers) if (m.kind === 'dmg') {
       this.g.fillStyle = '#ffe9c4'; this.g.font = '8px monospace'; this.g.fillText(String(m.v), Math.round(m.x), Math.round(m.y - (0.8 - m.t) * 20));
@@ -650,20 +660,21 @@ export class Renderer {
       // focused aim: a dotted line out to the full chain length, stopping at stone
       for (let d = 8; d < CFG.chainLength; d += 4) {
         const x = h.x + a.x * d, y = h.y + a.y * d;
-        if (world.solidAt(x, y)) { this.px(x - 1, y - 1, '#ffffff', 3, 3); break; }
+        if (world.solidAt(x, y)) { this.hp(x - 1, y, '#ffffff', 5, 1); this.hp(x, y - 1, '#ffffff', 1, 5); break; }
         this.g.globalAlpha = k * (1 - d / CFG.chainLength * 0.6);
-        this.px(x, y, (d / 4) % 2 ? '#e8dccb' : '#b9a9a0');
+        this.hp(x, y, (d / 4) % 2 ? '#e8dccb' : '#b9a9a0', 2, 1); this.hp(x + 0.5, y + 0.5, '#8a7e80');
       }
       this.g.globalAlpha = 1;
     } else for (let i = 1; i <= 6; i++) {
       if (tetherAim && i % 2) continue;
-      this.px(h.x + a.x * (6 + i * 6), h.y + a.y * (6 + i * 6), col);
+      const ax = h.x + a.x * (6 + i * 6), ay = h.y + a.y * (6 + i * 6);
+      this.hp(ax, ay, col, 2, 1); this.hp(ax, ay + 0.5, col, 1, 1);
     }
     const t = world.aimTarget();
     if (t && t.ref && t.ref.kind === 'ring' && canLaunch) {
       // a targeted ring brightens
       const r = t.ref; this.g.globalAlpha = 0.9;
-      for (let a2 = 0; a2 < 20; a2++) { const th = (a2 / 20) * Math.PI * 2; this.px(Math.floor(r.x + Math.cos(th) * (r.r + 1)), Math.floor(r.y + Math.sin(th) * (r.r + 1)), '#f2e6d8'); }
+      drawRingFine(this.g, r.x, r.y, r.r + 1, true);
       this.g.globalAlpha = 1;
     }
     if (t && t.ref && t.ref.body && canLaunch) {
@@ -672,7 +683,7 @@ export class Renderer {
       const b = t.ref.body, x0 = Math.round(b.x - b.hw - 3), x1 = Math.round(b.x + b.hw + 2), y0 = Math.round(b.y - b.hh - 3), y1 = Math.round(b.y + b.hh + 2);
       const c = '#f2e6d8';
       for (const [x, y, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) {
-        this.px(x, y, c); this.px(x + sx, y, c); this.px(x + sx * 2, y, c); this.px(x, y + sy, c); this.px(x, y + sy * 2, c);
+        this.hp(x, y, c); for (let k = 1; k <= 5; k++) { this.hp(x + sx * k * 0.5, y, c); this.hp(x, y + sy * k * 0.5, c); }
       }
       this.g.globalAlpha = 1;
     }
@@ -681,8 +692,8 @@ export class Renderer {
       // tether: can the far end actually reach it from what we're hooked to?
       const A = chain.points()[0];
       const reach = !tetherAim || Math.hypot(t.x - A.x, t.y - A.y) <= CFG.chainLength;
-      if (reach) { this.px(x - 2, y, col); this.px(x + 2, y, col); this.px(x, y - 2, col); this.px(x, y + 2, col); }
-      else { this.px(x - 1, y - 1, '#a8323a'); this.px(x + 1, y + 1, '#a8323a'); this.px(x + 1, y - 1, '#a8323a'); this.px(x - 1, y + 1, '#a8323a'); }
+      if (reach) { for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) { this.hp(x + dx, y + dy, col); this.hp(x + dx * 0.75, y + dy * 0.75, col); } }
+      else for (let k = -2; k <= 2; k++) { this.hp(x + k * 0.5, y + k * 0.5, '#a8323a'); this.hp(x + k * 0.5, y - k * 0.5, '#a8323a'); }
     }
     void input;
   }

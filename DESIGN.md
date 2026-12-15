@@ -345,7 +345,38 @@ Run everything with `sh tests/run-all.sh`.
 - Pools are thin in places. The Hall and Well repeat a room (as its mirror) when long. About 6–8 more templates per biome would remove repeats.
 - Death respawns at the biome's start shrine. Permadeath vs. shrines is a decision for the scoring milestone (M8).
 
-### M3. Terrain, environments (MOSTLY DONE)
+### M3. Terrain, environments (DONE)
+**Generated art pipeline (Dec 15):**
+- **What the user generates:** images from prompts written per asset (the prompts are in the chat log; the sources are in `art/generated/*/src`).
+- **What the pipeline does:** `tools/process_art.py` (biome art) and `tools/process_props.py` (the props sheet) make each image into game assets on the FINE grid:
+  - measure the image's own art-pixel size and shrink it so one art pixel = one game pixel (never stretched)
+  - key the magenta background (only pure magenta and the fringe touching it)
+  - snap colours to a small palette per item
+  - remove near-black silhouette edges
+  - cut seamless wraps
+  - recolour the yard's edge pieces from the ground texture's own palette, so they read as one material
+- **Outer Yard:**
+  - the sky's gradient rebuilt at full size, with moon, clouds and stars at true size
+  - three parallax strips with atmospheric haze toward the sky's colour
+  - a ground texture for all its earth
+  - grass strips along every surface, rounded caps on exposed corners, roots under overhangs, vines down drops, rocks, rubble and bushes in the grass (`placeArt` in `terrain.js`)
+  - thin standing walls drawn as ruined masonry piers
+- **Props (all biomes):** crate (exactly its 16x16 box), cage, lantern, banner, shrine (lit and unlit), statue, relic icons, candles, pipe, exit archway, tablet (`drawProp` in `assets.js`). The old drawings stay as fallbacks while the images load.
+- **Code-drawn at the fine density** (`fine.js` and render code):
+  - rings (shaded torus) and planted spikes
+  - all hanging chains, as interlocking links
+  - portcullis gates in dark iron with riveted bands
+  - spikes, water, arrow slits, cracked stone, wall cracks
+  - particles (fine pixels, streaks and pluses, never a coarse square)
+  - aim marks and lock-on brackets
+  - the scythe blade (rasterised at 2x)
+- **Not yet on the fine grid:**
+  - the HUD and its pixel font
+  - the impact-frame starbursts
+  - Classic keep's painted backdrop and its brick stone (classic mode only)
+- **Other biomes:** they use the code material renderer (`MATS` in `terrain.js`: ashlar with paving and railings, wet cobbles with moss and drips, rock strata with gravel, stalactites and timber posts, limestone courses, carved panels with marble and carpet) until their art is generated with the same six prompts.
+- **Camera reveals:** the first time into a boss room, elite pit, vault, or a combat room much bigger than the screen, the camera eases toward the room's centre, holds, and settles back (`reveal` in `fx.js`). `tests/camera-fuzz-run.mjs` checks generated runs: 0 frames off screen, reveals fire.
+
 **Done:**
 - **Terrain shape comes from 41 hand-made templates** (77 with mirrors; 12 added in the second set). Features include:
   - mounds, a sunken lane, a raised ruin, a courtyard well-head
@@ -370,10 +401,6 @@ Run everything with `sh tests/run-all.sh`.
 - **Found words:** `?` spots become an earlier Keeper's remains or a carved tablet. Standing by one shows a short line, warmer than control hints and wrapped onto two lines when long. The lines are deliberately spare (`LORE` in `generate.js`) so they never contradict the story.
 - **The exit** is an archway with pale light beyond it.
 
-**Still to do in M3:**
-- Organic edges (stalactites, roots) on generated stone.
-- Camera reveals on entering big rooms.
-- Redrawing the older coarse-grid art at the fine density (see the art rule below).
 
 ### Art rule (from the user, Dec 15): one pixel size, one level of detail, Dead Cells-style layered backgrounds
 - **Every pixel on screen is the same size:** characters, enemies, chain, stone, props, decor, particles, UI art and every background layer. Nothing is scaled up, and no mix of coarse and fine pixels is allowed.
@@ -404,7 +431,7 @@ Run everything with `sh tests/run-all.sh`.
 
 ### NEXT ACTIONABLE TASK
 On branch `tuesday`:
-1. Finish M3: organic edges on generated stone, and camera reveals.
+1. Generate art for the other five biomes, one at a time: the six prompts, the pipeline, then a check in the game.
 2. Start M4, world evolution:
    - Damage and light rising with depth inside each biome.
    - Contextual events: collapsing paths, ambush patrols, optional elites, treasure chambers, hidden chain routes.

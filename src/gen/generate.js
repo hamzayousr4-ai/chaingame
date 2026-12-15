@@ -402,6 +402,7 @@ function toLevel(B, depth, runSeed, placed, g, W, H, G, marks, info, rng) {
     id: `run:${runSeed}:${depth}`, name: B.name, mode: 'keep', biome: B.id, depth, seed: runSeed,
     w: W * T, h: H * T, solids, gates, breakables, rings, spikes, crates, cages, doors: {},
     shrines, relics, spawn, exit, encounters: enc, hints, decor, lore,
+    rooms: placed.map((p) => ({ id: p.t.id, type: p.type, x: (p.gx + 1) * T, y: (p.gy + 1) * T, w: (p.W - 2) * T, h: (p.H - 2) * T })),
     grid: { W, H, rows: g.map((r) => r.join('')) },
   };
 }

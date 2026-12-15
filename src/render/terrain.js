@@ -136,6 +136,22 @@ export function drawTerrain(canvas, L) {
     }
   };
 
+  // thin standing walls (at most 3 cells wide, with open air on both sides) read as masonry piers
+  const pierPal = hx('#3e3546', '#463c4f', '#4f4458', '#38303f');
+  const pierCache = new Map();
+  const pier = (cx, cy) => {
+    const k = cy * W + cx;
+    if (pierCache.has(k)) return pierCache.get(k);
+    let a = cx, b = cx;
+    while (a > 0 && solidC(a - 1, cy) && cx - a < 4) a--;
+    while (b < W - 1 && solidC(b + 1, cy) && b - cx < 4) b++;
+    const thin = b - a + 1 <= 3 && !solidC(a - 1, cy) && !solidC(b + 1, cy) && at(cx, cy) === '#';
+    // only tall pieces count (a column, not a ledge end): solid above or below too
+    const r = thin && (solidC(cx, cy - 1) || solidC(cx, cy + 1));
+    pierCache.set(k, r);
+    return r;
+  };
+
   // ---- 2. every solid cell, with depth, caps, undersides, rim light, rounding and erosion ----
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
     const ch = at(cx, cy);
@@ -161,7 +177,13 @@ export function drawTerrain(canvas, L) {
       // organic biomes: the open faces are eroded and uneven
       if (M.erode && e === 0 && h2(X, Y, s0 + 11) < M.erode && !oN) continue;
       if (M.erode && oN && py === 0 && h2(Math.floor(X / 3), cy, s0 + 12) < M.erode * 0.5) continue;
-      let c = body(X, Y);
+      let c;
+      if (art && pier(cx, cy)) {
+        // a ruined masonry pier: cut blocks, lit edges, grey stone (not soil)
+        const row = Math.floor(Y / 10), off = (row % 2) * 7, lx = (X + off) % 14, ly = Y % 10;
+        c = lx === 0 || ly === 0 ? [34, 28, 40] : pierPal[Math.floor(h2(Math.floor((X + off) / 14), row, s0) * pierPal.length)];
+        if (ly === 1 || lx === 1) c = add(c, 14); else if (ly === 9 || lx === 13) c = add(c, -10);
+      } else c = body(X, Y);
       // volume: darker the deeper inside the rock
       c = shade(c, 0.5 + 0.5 * Math.max(0, 1 - dist / 44));
       // moonlight from the upper left: lit open-left faces, shadowed open-right faces

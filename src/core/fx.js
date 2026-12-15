@@ -53,14 +53,37 @@ export class Camera {
     const clampAxis = (v, lo, hi, size) => (hi - lo <= size ? (lo + hi - size) / 2 : Math.max(lo, Math.min(hi - size, v)));
     return { x: clampAxis(tx, B.x0, B.x1, vw), y: clampAxis(ty, B.y0, B.y1, vh), sy };
   }
+  // First time into a boss room, an elite pit, a vault, or a room much bigger
+  // than the screen: ease toward the room's centre so you see the space, hold,
+  // then settle back on the hero. The on-screen clamp below still keeps him in frame.
+  reveal(world, dt) {
+    const L = world.level, hb = world.hero.body;
+    if (!L.rooms) { this.rv = null; return { x: 0, y: 0 }; }
+    if (this.rvLevel !== L) { this.rvLevel = L; this.rvSeen = new Set(); this.rv = null; }
+    const room = L.rooms.find((r) => hb.x > r.x && hb.x < r.x + r.w && hb.y > r.y && hb.y < r.y + r.h);
+    if (room && !this.rvSeen.has(room)) {
+      this.rvSeen.add(room);
+      const big = room.w > this.vw * 1.35 || room.h > this.vh * 1.35;
+      if (['boss', 'elite', 'treasure'].includes(room.type) || (big && room.type === 'combat')) this.rv = { room, t: 0, dur: room.type === 'boss' ? 2.4 : 1.6 };
+    }
+    if (!this.rv) return { x: 0, y: 0 };
+    const rv = this.rv; rv.t += dt;
+    if (rv.t > rv.dur) { this.rv = null; return { x: 0, y: 0 }; }
+    const u = rv.t / rv.dur, w = u < 0.3 ? u / 0.3 : u > 0.7 ? (1 - u) / 0.3 : 1, ease = w * w * (3 - 2 * w);
+    const cx = rv.room.x + rv.room.w / 2, cy = rv.room.y + rv.room.h / 2;
+    return { x: (cx - hb.x) * 0.6 * ease, y: (cy - hb.y) * 0.5 * ease };
+  }
   follow(world, dt) {
     const hero = world.hero, hb = hero.body;
+    const rvo = this.reveal(world, dt);
     const wantLook = Math.max(-46, Math.min(46, hb.vx * 0.22)) + hero.facing * 14;
     this.look += (wantLook - this.look) * Math.min(1, dt * 2.2);
     const T = this.target(world);
     const fastY = T.sy < this.vh * 0.2 || T.sy > this.vh * 0.8;
-    this.x += (T.x - this.x) * Math.min(1, dt * 5);
-    this.y += (T.y - this.y) * Math.min(1, dt * (fastY ? 9 : 3.5));
+    const B = this.bounds(world), cl = (v, lo, hi, size) => (hi - lo <= size ? (lo + hi - size) / 2 : Math.max(lo, Math.min(hi - size, v)));
+    const tx = rvo.x ? cl(T.x + rvo.x, 0, world.level.w, this.vw) : T.x, ty = rvo.y ? cl(T.y + rvo.y, B.y0, B.y1, this.vh) : T.y;
+    this.x += (tx - this.x) * Math.min(1, dt * (rvo.x ? 2.5 : 5));
+    this.y += (ty - this.y) * Math.min(1, dt * (rvo.y ? 2.5 : fastY ? 9 : 3.5));
     // never let the smoothing lag behind a very fast fall, rise or fling:
     // the hero's whole body stays at least a few pixels inside the frame
     const mx = 16, mt = 26, mb = 16;

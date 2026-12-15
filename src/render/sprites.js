@@ -93,10 +93,11 @@ export function bladeSprites() {
   for (let f = 0; f < 2; f++) {
     for (let i = 0; i < BLADE_ANGLES; i++) {
       const a = (i / BLADE_ANGLES) * Math.PI * 2;
-      const S = 40, c = document.createElement('canvas');
+      // rasterised at the FINE density (2x): drawn at 40x40 world units
+      const S = 80, c = document.createElement('canvas');
       c.width = S; c.height = S;
       const g = c.getContext('2d', { willReadFrequently: true });
-      g.translate(S / 2, S / 2); g.rotate(a); if (f) g.scale(1, -1); g.scale(0.82, 0.82);
+      g.translate(S / 2, S / 2); g.rotate(a); if (f) g.scale(1, -1); g.scale(1.64, 1.64);
       // blade body
       g.fillStyle = PAL.blade;
       g.beginPath(); g.moveTo(0, -1.5);
@@ -109,6 +110,7 @@ export function bladeSprites() {
       // socket
       g.fillStyle = PAL.ironDD; g.fillRect(-3, -2.5, 5, 5);
       g.fillStyle = PAL.ironD; g.fillRect(-2, -1.5, 3, 3);
+      g.fillStyle = PAL.ironL; g.fillRect(-2.5, -2.5, 4, 0.6);
       // threshold to hard pixels
       const d = g.getImageData(0, 0, S, S);
       for (let p = 0; p < d.data.length; p += 4) d.data[p + 3] = d.data[p + 3] > 110 ? 255 : 0;
