@@ -179,6 +179,9 @@ export function* drawTerrainSteps(canvas, L) {
   // ---- 1b. the back walls of enclosed air: dressed masonry (,) and rock (;) ----
   // Tunnels, tower insides and caves are walled behind, so the sky never shows
   // through rock. Darker under the ceiling, like the light falls in from the openings.
+  // with painted art, the dressed back wall takes the stone colour of the art's mid layer
+  const bwPal = art && art.man.back ? [0.82, 0.9, 1, 1.1].map((k) => art.man.mid.base.map((v) => Math.round(v * k))) : pierPal;
+  const bwMortar = art && art.man.back ? art.man.mid.base.map((v) => Math.round(v * 0.45)) : [24, 19, 29];
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
     if (cx === 0 && (cy & 3) === 0) yield;
     const ch = at(cx, cy);
@@ -190,7 +193,7 @@ export function* drawTerrainSteps(canvas, L) {
       let c;
       if (ch === ',') {
         const row = Math.floor(Y / 8), off = (row % 2) * 7 + Math.floor(h2(row, 4, s0) * 4), lx = (X + off) % 14, ly = Y % 8;
-        c = lx === 0 || ly === 0 ? [24, 19, 29] : pierPal[Math.floor(h2(Math.floor((X + off) / 14), row, s0 + 21) * pierPal.length)];
+        c = lx === 0 || ly === 0 ? bwMortar : bwPal[Math.floor(h2(Math.floor((X + off) / 14), row, s0 + 21) * bwPal.length)];
         c = shade(c, 0.52);
         if (ly === 1 && lx !== 0) c = add(c, 6);
       } else c = shade(body(X, Y), 0.5);

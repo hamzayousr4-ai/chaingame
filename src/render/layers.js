@@ -59,7 +59,8 @@ export class Layers {
     this.rnd = seeded(level.depth * 977 + 13);
     this.groundY = level.spawn ? level.spawn.y + 10 : level.h * 0.7;
     this.art = ART[level.biome] || null;
-    if (this.art && this.look.out) this.buildOutdoorArt();
+    if (this.art && this.art.man.back) this.buildIndoorArt();
+    else if (this.art && this.look.out) this.buildOutdoorArt();
     else if (this.look.out) this.buildOutdoor(); else this.buildIndoor();
   }
 
@@ -203,6 +204,27 @@ export class Layers {
     return c;
   }
 
+  // ---------- indoor, from the biome's art ----------
+  // the back wall image (its true pixel size) far behind, its top and bottom colours
+  // carried on above and below it; then the three strips, hazed toward the wall's colour
+  buildIndoorArt() {
+    const { man, img } = this.art, b = man.back;
+    this.back = { c: img['back.png'], top: b.top, bottom: b.bottom };
+    const hz = b.bottom;
+    const haze = (im, k) => {
+      const c = mk(im.width, im.height), cg = c.getContext('2d');
+      cg.drawImage(im, 0, 0);
+      cg.globalCompositeOperation = 'source-atop'; cg.fillStyle = `rgba(${hz[0]},${hz[1]},${hz[2]},${k})`; cg.fillRect(0, 0, c.width, c.height);
+      return c;
+    };
+    const mixBase = (v, k) => v.map((x, i) => Math.round(x + (hz[i] - x) * k));
+    this.strips = [
+      { c: haze(img['far.png'], 0.3), f: 0.12, rgb: mixBase(man.far.base, 0.3), drop: 26, art: true },
+      { c: haze(img['mid.png'], 0.12), f: 0.3, rgb: mixBase(man.mid.base, 0.12), drop: 16, art: true },
+      { c: img['near.png'], f: 0.55, rgb: man.near.base, drop: 20, art: true },
+    ];
+  }
+
   // ---------- indoor ----------
   buildIndoor() {
     const P = this.look;
@@ -272,7 +294,15 @@ export class Layers {
   drawBack(g, cam) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     const P = this.look;
-    if (P.out) {
+    if (this.back) {
+      const B = this.back, w = B.c.width, f = 0.06;
+      const ground = (this.groundY - cam.y) * 2, ref = FH * 0.7;
+      const oy = Math.round(ref + (ground - ref) * (0.35 + 0.65 * f) + 34 - B.c.height);
+      g.fillStyle = `rgb(${B.top[0]},${B.top[1]},${B.top[2]})`; g.fillRect(0, 0, FW, Math.max(0, oy));
+      g.fillStyle = `rgb(${B.bottom[0]},${B.bottom[1]},${B.bottom[2]})`; g.fillRect(0, oy + B.c.height, FW, FH);
+      const ox = -Math.round(cam.x * f * 2), x0 = ((ox % w) + w) % w - w;
+      for (let x = x0; x < FW; x += w) g.drawImage(B.c, x, oy);
+    } else if (P.out) {
       g.drawImage(this.sky, -Math.round(cam.x * 0.04 * 2) % 64, 0);
     } else {
       g.fillStyle = P.dark; g.fillRect(0, 0, FW, FH);

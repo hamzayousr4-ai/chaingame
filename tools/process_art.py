@@ -8,6 +8,7 @@
 import sys, json, os
 import numpy as np
 from PIL import Image
+from collections import deque
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
@@ -111,44 +112,55 @@ strip('far', SCALE['far'], 20)
 strip('mid', SCALE['mid'], 24)
 strip('near', SCALE['near'], 24)
 
-# ---------- sky: rebuild the gradient at full size, keep moon / clouds / stars at their true size ----------
-a = load('sky.png'); H, W = a.shape[:2]
-k = SCALE['sky']
-rowmed = np.median(a, axis=1)                       # the gradient, per source row
-fh = 360
-stops = [rowmed[int(i * (H - 1) / 11)].astype(int).tolist() for i in range(12)]
-diff = np.abs(a - rowmed[:, None, :]).sum(2)
-objmask = (diff > 36).astype(np.float32)
-rgb, m = shrink(a, objmask, k)
-rgb = quantize(rgb, m, 16); rgb = no_black_edges(rgb, m)
-# pieces: connected components, each placed at its relative position on a 640x360 sky
-from collections import deque
-oh, ow = m.shape; seen = np.zeros_like(m); pieces = []
-for y in range(oh):
-    for x in range(ow):
-        if not m[y, x] or seen[y, x]: continue
-        qd = deque([(y, x)]); seen[y, x] = 1; pts = []
-        while qd:
-            cy, cx = qd.popleft(); pts.append((cy, cx))
-            for dy in (-1, 0, 1):
-                for dx in (-1, 0, 1):
-                    ny, nx = cy + dy, cx + dx
-                    if 0 <= ny < oh and 0 <= nx < ow and m[ny, nx] and not seen[ny, nx]: seen[ny, nx] = 1; qd.append((ny, nx))
-        ys = [p[0] for p in pts]; xs = [p[1] for p in pts]
-        y0, y1, x0, x1 = min(ys), max(ys) + 1, min(xs), max(xs) + 1
-        pieces.append((y0, y1, x0, x1, len(pts)))
-# every piece keeps its own size; only its position is spread over the 640x360 view
-ov_rgb = np.zeros((360, 640, 3), np.float32); ov_m = np.zeros((360, 640), np.uint8); sky_items = []
-for (y0, y1, x0, x1, n) in pieces:
-    cx = (x0 + x1) / 2 / ow * 640; cy = (y0 + y1) / 2 / oh * 360
-    X0, Y0 = int(round(cx - (x1 - x0) / 2)), int(round(cy - (y1 - y0) / 2))
-    for y in range(y0, y1):
-        for x in range(x0, x1):
-            if m[y, x] and 0 <= Y0 + y - y0 < 360 and 0 <= X0 + x - x0 < 640:
-                ov_rgb[Y0 + y - y0, X0 + x - x0] = rgb[y, x]; ov_m[Y0 + y - y0, X0 + x - x0] = 1
-    sky_items.append(n)
-save(ov_rgb, ov_m, 'sky_overlay.png')
-manifest['sky'] = {'stops': stops, 'overlay': 'sky_overlay.png'}
+# ---------- indoors: a back wall image instead of a sky (kept whole, at its true pixel size) ----------
+if os.path.exists(os.path.join(SRC, 'back.png')):
+    a = load('back.png')
+    rgb, m = shrink(a, np.ones(a.shape[:2], np.float32), SCALE.get('back', 6.0))
+    rgb = quantize(rgb, m, 24)
+    save(rgb, m, 'back.png')
+    manifest['back'] = {'w': int(rgb.shape[1]), 'h': int(rgb.shape[0]),
+                        'top': np.median(rgb[:3].reshape(-1, 3), 0).astype(int).tolist(),
+                        'bottom': np.median(rgb[-3:].reshape(-1, 3), 0).astype(int).tolist()}
+    sky_items = []
+else:
+    # ---------- sky: rebuild the gradient at full size, keep moon / clouds / stars at their true size ----------
+    a = load('sky.png'); H, W = a.shape[:2]
+    k = SCALE['sky']
+    rowmed = np.median(a, axis=1)                       # the gradient, per source row
+    fh = 360
+    stops = [rowmed[int(i * (H - 1) / 11)].astype(int).tolist() for i in range(12)]
+    diff = np.abs(a - rowmed[:, None, :]).sum(2)
+    objmask = (diff > 36).astype(np.float32)
+    rgb, m = shrink(a, objmask, k)
+    rgb = quantize(rgb, m, 16); rgb = no_black_edges(rgb, m)
+    # pieces: connected components, each placed at its relative position on a 640x360 sky
+    from collections import deque
+    oh, ow = m.shape; seen = np.zeros_like(m); pieces = []
+    for y in range(oh):
+        for x in range(ow):
+            if not m[y, x] or seen[y, x]: continue
+            qd = deque([(y, x)]); seen[y, x] = 1; pts = []
+            while qd:
+                cy, cx = qd.popleft(); pts.append((cy, cx))
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        ny, nx = cy + dy, cx + dx
+                        if 0 <= ny < oh and 0 <= nx < ow and m[ny, nx] and not seen[ny, nx]: seen[ny, nx] = 1; qd.append((ny, nx))
+            ys = [p[0] for p in pts]; xs = [p[1] for p in pts]
+            y0, y1, x0, x1 = min(ys), max(ys) + 1, min(xs), max(xs) + 1
+            pieces.append((y0, y1, x0, x1, len(pts)))
+    # every piece keeps its own size; only its position is spread over the 640x360 view
+    ov_rgb = np.zeros((360, 640, 3), np.float32); ov_m = np.zeros((360, 640), np.uint8); sky_items = []
+    for (y0, y1, x0, x1, n) in pieces:
+        cx = (x0 + x1) / 2 / ow * 640; cy = (y0 + y1) / 2 / oh * 360
+        X0, Y0 = int(round(cx - (x1 - x0) / 2)), int(round(cy - (y1 - y0) / 2))
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                if m[y, x] and 0 <= Y0 + y - y0 < 360 and 0 <= X0 + x - x0 < 640:
+                    ov_rgb[Y0 + y - y0, X0 + x - x0] = rgb[y, x]; ov_m[Y0 + y - y0, X0 + x - x0] = 1
+        sky_items.append(n)
+    save(ov_rgb, ov_m, 'sky_overlay.png')
+    manifest['sky'] = {'stops': stops, 'overlay': 'sky_overlay.png'}
 
 # ---------- ground texture (tiles) ----------
 a = load('ground.png')
@@ -201,7 +213,7 @@ for c in comps:
     cyc = (c[0] + c[1]) / 2
     if rows and abs(cyc - rows[-1][0]) < 10: rows[-1][1].append(c)
     else: rows.append([cyc, [c]])
-kinds = ['grass', 'grass', 'grass', 'cap', 'roots', 'rock', 'bush']
+kinds = SCALE.get('kinds') or ['grass', 'grass', 'grass', 'cap', 'roots', 'rock', 'bush']
 edges = {}
 for ri, (cyc, cs) in enumerate(rows):
     cs.sort(key=lambda c: c[2])
@@ -231,5 +243,5 @@ for ri, (cyc, cs) in enumerate(rows):
         edges.setdefault(kind, []).append({'img': nm, 'w': w, 'h': h, 'band': band})
 manifest['edges'] = edges
 json.dump(manifest, open(os.path.join(OUT, 'manifest.json'), 'w'), indent=1)
-print(json.dumps({k: (v if k != 'edges' else {kk: len(vv) for kk, vv in v.items()}) for k, v in manifest.items() if k != 'sky'}, indent=None))
+print(json.dumps({k: (v if k != 'edges' else {kk: len(vv) for kk, vv in v.items()}) for k, v in manifest.items() if k not in ('sky', 'back')}, indent=None))
 print('sky pieces', len(sky_items))
