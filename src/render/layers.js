@@ -61,7 +61,6 @@ export class Layers {
     this.art = ART[level.biome] || null;
     if (this.art && this.look.out) this.buildOutdoorArt();
     else if (this.look.out) this.buildOutdoor(); else this.buildIndoor();
-    this.buildForeground();
   }
 
   // ---------- outdoor ----------
@@ -269,21 +268,6 @@ export class Layers {
   // ---------- foreground ----------
   // dark silhouettes passing in front of the camera, kept to the top and
   // bottom edges of the view so they never hide a fight
-  buildForeground() {
-    const L = this.L, r = this.rnd, look = this.look;
-    const items = [];
-    const n = Math.floor(L.w / 140);
-    for (let i = 0; i < n; i++) {
-      const x = (i + 0.2 + r() * 0.6) * 140 * 2;   // world -> fine px, before parallax
-      const kind = r();
-      if (look.out) items.push(kind < 0.55 ? { t: 'grass', x, w: 30 + r() * 50 } : kind < 0.8 ? { t: 'vine', x, len: 30 + r() * 40 } : { t: 'rubble', x, w: 20 + r() * 30 });
-      else if (L.biome === 'shaft') items.push(kind < 0.5 ? { t: 'rope', x, len: 40 + r() * 70 } : kind < 0.8 ? { t: 'beam', x, w: 60 + r() * 60 } : { t: 'rubble', x, w: 20 + r() * 30 });
-      else if (L.biome === 'well') items.push(kind < 0.45 ? { t: 'drip', x, len: 16 + r() * 30 } : kind < 0.8 ? { t: 'pipe', x, w: 80 + r() * 60 } : { t: 'rubble', x, w: 20 + r() * 30 });
-      else items.push(kind < 0.5 ? { t: 'chain', x, len: 30 + r() * 60 } : kind < 0.75 ? { t: 'candel', x } : { t: 'rubble', x, w: 20 + r() * 30 });
-    }
-    this.fgItems = items;
-  }
-
   // ---------- drawing (all at 1 canvas px = fine pixel) ----------
   drawBack(g, cam) {
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -313,32 +297,8 @@ export class Layers {
     }
   }
 
-  drawFront(g, cam, t) {
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    const P = this.look, f = 1.3;
-    const F = (x, y, cl, w = 1, h = 1) => { g.fillStyle = cl; g.fillRect(Math.round(x), Math.round(y), w, h); };
-    for (const it of this.fgItems) {
-      const x = Math.round(it.x - cam.x * 2 * f);
-      if (x < -200 || x > FW + 200) continue;
-      switch (it.t) {
-        case 'grass': for (let k = 0; k < it.w; k += 2) { const hh = 6 + Math.floor(Math.abs(Math.sin(k * 1.7 + it.x)) * 16); F(x + k + Math.sin(t * 1.5 + k * 0.3) * 1.2, FH - hh, k % 6 ? P.fg : P.fgL, 2, hh); } break;
-        case 'rubble': for (let k = 0; k < it.w; k += 3) { const hh = 4 + Math.floor(Math.abs(Math.sin(k * 0.9 + it.x)) * 10); F(x + k, FH - hh, P.fg, 4, hh); F(x + k, FH - hh, P.fgL, 3, 1); } break;
-        case 'vine': case 'rope': case 'chain': case 'drip': {
-          const sw = Math.sin(t * 0.9 + it.x) * 2;
-          for (let k = 0; k < it.len; k++) {
-            const xx = x + sw * (k / it.len);
-            if (it.t === 'chain') F(xx - (k % 6 < 3 ? 1 : 0), k, k % 6 === 0 ? P.fgL : P.fg, k % 6 < 3 ? 3 : 1, 1);
-            else if (it.t === 'drip') F(x - 2 + Math.floor((it.len - k) / 6), k, P.fg, Math.max(1, Math.floor((it.len - k) / 3)), 1);
-            else { F(xx, k, P.fg, 2, 1); if (it.t === 'vine' && k % 5 === 0) F(xx + (k % 10 ? 2 : -3), k, P.fgL, 3, 2); }
-          }
-          if (it.t === 'drip') { const ph = (t * 0.7 + it.x * 0.01) % 1; F(x, it.len + ph * 120, P.fgL, 1, 2); }
-          break;
-        }
-        case 'beam': F(x, 6, P.fg, it.w, 10); F(x, 6, P.fgL, it.w, 1); F(x + 8, 16, P.fg, 4, 30); break;
-        case 'pipe': F(x, FH - 22, P.fg, it.w, 12); F(x, FH - 22, P.fgL, it.w, 1); F(x + it.w - 10, FH - 10, P.fg, 12, 10); break;
-        case 'candel': F(x, FH - 60, P.fg, 4, 60); F(x - 12, FH - 60, P.fg, 28, 4); for (const k of [-12, 0, 12]) { F(x + k, FH - 68, P.fg, 4, 8); F(x + k + 1, FH - 71 + (Math.sin(t * 9 + k) > 0 ? 0 : 1), '#7a4a2a', 2, 3); } break;
-        default: break;
-      }
-    }
-  }
+  // The old random foreground silhouettes (grass, rubble, vines, chains along
+  // the screen edges) were removed: foreground is now placed by the pieces
+  // themselves (Scene.fgArch), so it always belongs to the architecture.
+  drawFront() {}
 }
