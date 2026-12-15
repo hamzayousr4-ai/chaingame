@@ -1,6 +1,6 @@
 # THE KEEPER — chain combat action-platformer
 
-A side-on pixel-art action-platformer where your only weapon is a heavy chain with a scythe head. Climb a ruined keep area by area: patrolling enemies notice you, gates seal behind you, and clearing an area opens the way on, lights a shrine or reveals a relic (the tether, a longer chain, an extra heart). Finish the Keeper's Hall to hold the keep. Endless waves unlock as a side mode.
+A side-on pixel-art action-platformer where your only weapon is a heavy chain with a scythe head. Every run is generated from hand-made rooms across six biomes (add `?seed=ABCD-1234` to the address to replay a run); the original hand-built keep is still there as **Classic keep**. Climb a ruined keep area by area: patrolling enemies notice you, gates seal behind you, and clearing an area opens the way on, lights a shrine or reveals a relic (the tether, a longer chain, an extra heart). Finish the Keeper's Hall to hold the keep. Endless waves unlock as a side mode.
 
 **Play:** open `index.html` through any static server (ES modules don't load from `file://`), e.g.
 ```

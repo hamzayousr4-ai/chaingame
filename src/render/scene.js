@@ -21,6 +21,17 @@ export const SC = {
   warm: '#ffcf8a', warmD: '#e08a4a',
 };
 
+// Per-biome look for generated runs: a light grade over the stone, and for
+// indoor biomes the colours of the back wall.
+export const BIOME_LOOK = {
+  yard: { grade: 'rgba(120,110,150,0.06)' },
+  bridge: { grade: 'rgba(90,120,170,0.12)' },
+  well: { grade: 'rgba(60,120,110,0.10)', indoor: true, back: '#15191b', backD: '#0e1113', backL: '#1d2427' },
+  shaft: { grade: 'rgba(150,100,60,0.07)', indoor: true, back: '#1a1512', backD: '#110d0b', backL: '#241d18' },
+  rampart: { grade: 'rgba(110,100,170,0.10)' },
+  hall: { grade: 'rgba(150,50,70,0.09)', indoor: true, back: '#1c1219', backD: '#130c11', backL: '#2a1a24' },
+};
+
 function seeded(seed) {
   let s = seed >>> 0;
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
@@ -197,9 +208,42 @@ export class Scene {
       }
     };
 
+    // Indoors (generated runs), the rooms have a back wall: big dim blocks in
+    // shadow, with pilasters, so you're inside a building, not in front of the sky.
+    const BIOME = BIOME_LOOK[L.biome] || null;
+    if (L.grid && BIOME && BIOME.indoor) {
+      const G = L.grid, T = 8;
+      for (let y = 0; y < G.H; y++) {
+        let x = 0;
+        while (x < G.W) {
+          if ('#-=x:'.includes(G.rows[y][x])) { x++; continue; }
+          let e = x; while (e < G.W && !'#-=x:'.includes(G.rows[y][e])) e++;
+          P(x * T, y * T, BIOME.back, (e - x) * T, T);
+          x = e;
+        }
+      }
+      // block courses and pilasters, all in the back wall's own dim tones
+      for (let y = 0; y < G.H; y++) for (let x = 0; x < G.W; x++) {
+        if ('#-=x:'.includes(G.rows[y][x])) continue;
+        const px = x * T, py = y * T;
+        if (y % 2 === 0) P(px, py, BIOME.backD, T, 1);
+        if ((x + (y % 4 < 2 ? 0 : 1)) % 3 === 0) P(px, py, BIOME.backD, 1, T);
+        if (x % 12 === 0) { P(px, py, BIOME.backL, 2, T); P(px + 2, py, BIOME.backD, 1, T); }
+        if (rnd() < 0.04) P(px + 2, py + 2, BIOME.backL, 2, 1);
+      }
+    }
+
     for (const s of solids) {
       const x0 = Math.max(0, s.x), x1 = Math.min(L.w, s.x + s.w), y0 = Math.max(0, s.y), y1 = Math.min(L.h, s.y + s.h);
       if (x1 <= x0 || y1 <= y0) continue;
+      if (s.wood) {
+        // timber scaffolding: a plank with grain, nail heads and a support strut
+        P(x0, y0, '#3b2a24', x1 - x0, y1 - y0); P(x0, y0, '#6b4c3a', x1 - x0, 1); P(x0, y1 - 1, '#24170f', x1 - x0, 1);
+        for (let x = x0; x < x1; x += 2 + Math.floor(rnd() * 5)) P(x, y0 + 2 + Math.floor(rnd() * 4), '#4c362c', 2 + Math.floor(rnd() * 4), 1);
+        for (let x = x0 + 3; x < x1 - 2; x += 12) P(x, y0 + 3, '#9a8a7e');
+        for (let x = x0 + 6; x < x1 - 4; x += 24) { P(x, y1, '#2e201a', 2, 10); P(x + 1, y1 + 9, '#2e201a', 6, 2); }
+        continue;
+      }
       const topOpen = !solidAt((x0 + x1) / 2, s.y - 1, s);
       const leftOpen = s.x > 0 && !solidAt(s.x - 1, (y0 + y1) / 2, s);
       const rightOpen = s.x + s.w < L.w && !solidAt(s.x + s.w, (y0 + y1) / 2, s);
@@ -324,6 +368,17 @@ export class Scene {
         vine(fx, Math.max(0, s.y) + Math.floor(rnd() * Math.max(1, Math.min(L.h, s.y + s.h) - Math.max(0, s.y) - 30)), 10 + Math.floor(rnd() * 26));
       }
     }
+    // candles, pipes, rubble (generated rooms)
+    for (const cd of L.decor.candles || []) { P(cd.x - 4, cd.y - 3, '#d8cbb4', 2, 3); P(cd.x - 1, cd.y - 5, '#e6dcc6', 2, 5); P(cd.x + 2, cd.y - 2, '#cbbca4', 2, 2); }
+    for (const pp of L.decor.pipes || []) { P(pp.x - 6, pp.y - 2, '#3a3d3a', 12, 5); P(pp.x - 6, pp.y - 2, '#5f6660', 12, 1); P(pp.x - 2, pp.y + 3, '#2a2d2a', 4, 3); P(pp.x - 1, pp.y + 6, '#4a6a62', 2, 1); }
+    for (const r of L.decor.rubble || []) { P(r.x - 5, r.y - 3, SC.stone, 6, 3); P(r.x - 5, r.y - 3, SC.stoneL, 6, 1); P(r.x + 1, r.y - 2, SC.stoneD, 4, 2); P(r.x - 2, r.y - 5, SC.speck, 3, 2); }
+    // each biome has its own light: a soft grade over its stone
+    if (L.biome && BIOME_LOOK[L.biome]) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = BIOME_LOOK[L.biome].grade; g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = 'source-over';
+    }
     g.setTransform(1, 0, 0, 1, 0, 0);
     this.level = c;
 
@@ -434,6 +489,20 @@ export class Scene {
         }
       } else { P(s.x - 3, s.y - 9, '#3a2f45', 6, 1); }
     }
+    // water: a dark surface with a moving glint
+    for (const wt of dec.water || []) {
+      if (!vis(wt.x, wt.y)) continue;
+      P(wt.x, wt.y, '#1d3a3a', 8, 3); P(wt.x, wt.y, '#3e6a66', 8, 1);
+      const gx = Math.floor((t * 6 + wt.x * 0.37) % 8); P(wt.x + gx, wt.y, '#a8d0c8', 1, 1);
+    }
+    // candle flames
+    this.candlePos = [];
+    (dec.candles || []).forEach((cd, i) => {
+      if (!vis(cd.x, cd.y)) return;
+      const f = Math.sin(t * 11 + i * 2.1) > 0.3 ? 1 : 0;
+      P(cd.x, cd.y - 7 - f, '#ffd38a', 1, 2); P(cd.x - 3, cd.y - 4, '#ffc070'); P(cd.x + 3, cd.y - 3, '#ffc070');
+      this.candlePos.push({ x: cd.x, y: cd.y - 6, k: 0.8 + 0.2 * Math.sin(t * 9 + i) });
+    });
     // a run's exit: a stone archway with the next biome's pale light beyond it
     const X = L.exit;
     if (X && vis(X.x, X.y)) {
@@ -527,6 +596,7 @@ export class Scene {
     }
     // lights (additive)
     g.globalCompositeOperation = 'lighter';
+    for (const c of this.candlePos || []) { g.globalAlpha = 0.55 * c.k; g.drawImage(this.glowSmall, c.x - 18, c.y - 18); g.globalAlpha = 1; }
     for (const l of this.lanternPos || []) { g.drawImage(this.glowWarm, l.x - 42, l.y - 42); g.globalAlpha = l.flick; g.drawImage(this.glowSmall, l.x - 18, l.y - 18); g.globalAlpha = 1; }
     for (const b of L.decor.braziers || []) { if (!vis(b.x, b.y)) continue; g.globalAlpha = 0.8 + 0.2 * Math.sin(t * 11) * Math.sin(t * 6.1); g.drawImage(this.glowWarm, b.x - 42, b.y - 52); g.globalAlpha = 1; }
     for (const s of world.shrines) { if (!s.lit || !vis(s.x, s.y)) continue; g.globalAlpha = 0.7 + 0.3 * Math.sin(t * 5) + (s.glow || 0); g.drawImage(this.glowCool, s.x - 26, s.y - 38); g.globalAlpha = 1; }
