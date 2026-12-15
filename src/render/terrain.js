@@ -374,7 +374,8 @@ function placeArt(g, art, runs, L, at, solidC, s0) {
     for (let cy = 1; cy < G.H - 1; cy++) {
       let s = -1;
       for (let cx = 0; cx <= G.W; cx++) {
-        const ok = cx < G.W && solidC(cx, cy) && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ';
+        // only under stone overhangs: never under timber planks
+        const ok = cx < G.W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ';
         if (ok && s < 0) s = cx;
         if (!ok && s >= 0) {
           const a = s * C, b = cx * C, y = (cy + 1) * C - 2;
