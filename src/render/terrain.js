@@ -1,0 +1,367 @@
+// Per-biome terrain for generated levels, drawn pixel by pixel on the FINE grid
+// (the level canvas is 2x: 16x16 pixels per 8 px cell). Collision is the grid;
+// this only decides what the stone looks like, so each biome is a different
+// material with its own construction, not the same bricks in another colour:
+//   yard    packed earth with embedded rocks, grass caps, roots, eroded corners
+//   bridge  big cut ashlar with bevels, paving slabs on top, iron railings
+//   well    irregular wet cobbles, moss caps, slime and drips underneath
+//   shaft   layered rock strata with fractures, gravel, stalactites, timber posts
+//   rampart pale dressed limestone courses, flagstone tops, chipped undersides
+//   hall    carved wall panels, polished checkered marble floors, carpet, corbels
+// Rock darkens with its distance from open air, so a solid mass reads as volume.
+import { ART, pixels } from './assets.js';
+const C = 16;   // fine pixels per cell
+const SOLID = '#-=x';
+
+function hx(...c) { return c.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]); }
+// cheap integer hash -> [0,1)
+function h2(x, y, s = 0) { let n = (x * 374761393 + y * 668265263 + s * 982451653) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); n ^= n >>> 16; return (n >>> 0) / 4294967296; }
+function vnoise(x, y, s = 0) {
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+  const a = h2(xi, yi, s), b = h2(xi + 1, yi, s), c = h2(xi, yi + 1, s), d = h2(xi + 1, yi + 1, s);
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+// jittered-grid voronoi: nearest and second-nearest distance, and the id of the nearest cell
+function voro(x, y, size, s) {
+  const gx = Math.floor(x / size), gy = Math.floor(y / size);
+  let d1 = 1e9, d2 = 1e9, id = 0, cx = 0, cy = 0;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const px = (gx + i + 0.15 + 0.7 * h2(gx + i, gy + j, s)) * size, py = (gy + j + 0.15 + 0.7 * h2(gx + i, gy + j, s + 7)) * size;
+    const d = Math.hypot(x - px, (y - py) * 1.25);
+    if (d < d1) { d2 = d1; d1 = d; id = (gx + i) * 7919 + (gy + j); cx = px; cy = py; } else if (d < d2) d2 = d;
+  }
+  return { d1, d2, id, cx, cy };
+}
+
+export const MATS = {
+  yard: { body: 'earth', pal: hx('#2a2026', '#33272c', '#3c2f33', '#46383a'), rock: hx('#4e4552', '#605564', '#7a6e7c', '#3a3240'),
+    cap: 'grass', capPal: hx('#3f4a34', '#56603f', '#717a4c', '#2e3628'), under: 'roots', round: 6, erode: 0.35 },
+  bridge: { body: 'ashlar', bw: 26, bh: 13, pal: hx('#323949', '#3a4254', '#434c60', '#2b3140'), mortar: hx('#151922')[0],
+    cap: 'paving', capPal: hx('#5c6680', '#727e9a', '#8f9ab4', '#3c4458'), under: 'trim', round: 2, erode: 0.06 },
+  well: { body: 'cobble', size: 9, pal: hx('#1f2a28', '#26332f', '#2e3c37', '#36463f', '#1a2422'), mortar: hx('#0b100f')[0],
+    cap: 'moss', capPal: hx('#2f4a2e', '#3f5f38', '#557a44', '#22381f'), under: 'drips', round: 5, erode: 0.25 },
+  shaft: { body: 'strata', pal: hx('#2c241f', '#352b24', '#3f332a', '#4a3c30', '#251e1a'),
+    cap: 'gravel', capPal: hx('#5e4e40', '#7a6650', '#4a3c30', '#94806a'), under: 'stalactite', round: 4, erode: 0.3 },
+  rampart: { body: 'ashlar', bw: 34, bh: 15, pal: hx('#4a4052', '#54495d', '#5f5368', '#433a4b'), mortar: hx('#221c27')[0],
+    cap: 'flag', capPal: hx('#7a6c82', '#8e8096', '#a698ad', '#5a4e62'), under: 'chips', round: 2, erode: 0.08 },
+  hall: { body: 'panel', bw: 40, bh: 22, pal: hx('#2e1c22', '#36222a', '#402830', '#24161b'), mortar: hx('#120a0d')[0],
+    cap: 'marble', capPal: hx('#5e3a46', '#3a2430', '#a2707c', '#2a1820'), under: 'corbel', round: 1, erode: 0 },
+};
+
+export function drawTerrain(canvas, L) {
+  const M0 = MATS[L.biome];
+  if (!M0 || !L.grid) return false;
+  // generated art for this biome: the body is its ground texture, the edges its pieces
+  const art = ART[L.biome] || null;
+  const M = art ? { ...M0, body: 'art', cap: 'art', under: 'art', erode: 0 } : M0;
+  const GT = art ? pixels(art.img['ground.png']) : null;
+  const G = L.grid, W = G.W, H = G.H;
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? '#' : G.rows[y][x]);
+  const solidC = (x, y) => SOLID.includes(at(x, y));
+  // cell depth from open air (BFS), capped
+  const depth = new Uint8Array(W * H).fill(255), q = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!solidC(x, y)) { depth[y * W + x] = 0; q.push(x, y); }
+  for (let i = 0; i < q.length; i += 2) {
+    const x = q[i], y = q[i + 1], d = depth[y * W + x];
+    if (d >= 6) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const k = ny * W + nx;
+      if (depth[k] > d + 1) { depth[k] = d + 1; q.push(nx, ny); }
+    }
+  }
+  const g = canvas.getContext('2d');
+  const img = g.getImageData(0, 0, canvas.width, canvas.height), D = img.data, CW = canvas.width, CH = canvas.height;
+  const set = (x, y, c, a = 255) => { if (x < 0 || y < 0 || x >= CW || y >= CH) return; const i = (y * CW + x) * 4; D[i] = c[0]; D[i + 1] = c[1]; D[i + 2] = c[2]; D[i + 3] = a; };
+  const clr = (x, y) => { if (x < 0 || y < 0 || x >= CW || y >= CH) return; D[(y * CW + x) * 4 + 3] = 0; };
+  const shade = (c, k) => [Math.max(0, Math.min(255, c[0] * k)), Math.max(0, Math.min(255, c[1] * k)), Math.max(0, Math.min(255, c[2] * k))];
+  const add = (c, v) => [Math.max(0, Math.min(255, c[0] + v)), Math.max(0, Math.min(255, c[1] + v)), Math.max(0, Math.min(255, c[2] + v * 1.1))];
+  const pick = (pal, t) => pal[Math.min(pal.length - 1, Math.floor(t * pal.length))];
+  const s0 = (L.depth || 0) * 101 + 17;
+
+  // ---- 1. the body material, per fine pixel ----
+  const body = (X, Y) => {
+    switch (M.body) {
+      case 'earth': {
+        const v = voro(X, Y, 8, s0);
+        if (h2(v.id, 3, s0) < 0.3 && v.d1 < 3.6) {                  // an embedded rock, lit from the upper left
+          const lit = (v.cx - X) + (v.cy - Y) > 1 ? 1 : 0;
+          return add(pick(M.rock, h2(v.id, 5, s0)), lit ? 14 : v.d1 > 2.8 ? -10 : 0);
+        }
+        const n = vnoise(X / 5, Y / 4, s0) * 0.7 + h2(X, Y, s0) * 0.3;
+        return pick(M.pal, n);
+      }
+      case 'cobble': {
+        const v = voro(X, Y, M.size, s0);
+        if (v.d2 - v.d1 < 1.3) return M.mortar;
+        let c = pick(M.pal, h2(v.id, 1, s0));
+        const lx = X - v.cx, ly = Y - v.cy;
+        if (lx + ly < -3 && v.d2 - v.d1 > 2.2) c = add(c, 12);         // a rounded, lit shoulder
+        else if (lx + ly > 3) c = add(c, -8);
+        if (h2(v.id, 9, s0) < 0.35 && Math.abs(lx + 2) < 1 && Math.abs(ly + 2) < 1) c = [120, 150, 140];   // wet glint
+        return c;
+      }
+      case 'ashlar': case 'panel': {
+        const row = Math.floor(Y / M.bh), off = (row % 2) * (M.bw >> 1) + Math.floor(h2(row, 1, s0) * 5);
+        const col = Math.floor((X + off) / M.bw), lx = (X + off) - col * M.bw, ly = Y - row * M.bh;
+        if (lx === 0 || ly === 0) return M.mortar;
+        let c = pick(M.pal, h2(col, row, s0));
+        if (M.body === 'panel') {
+          // a carved panel: a raised frame with a sunken field inside
+          const inF = lx > 3 && ly > 3 && lx < M.bw - 3 && ly < M.bh - 3;
+          if (inF) { c = shade(c, 0.82); if (lx === 4 || ly === 4) c = shade(c, 0.75); if (lx === M.bw - 4 || ly === M.bh - 4) c = add(c, 10); }
+          else { if (ly === 1 || lx === 1) c = add(c, 12); if (ly === M.bh - 1 || lx === M.bw - 1) c = shade(c, 0.8); }
+          return c;
+        }
+        if (ly === 1 || lx === 1) c = add(c, 13); else if (ly === M.bh - 1 || lx === M.bw - 1) c = add(c, -12);
+        c = add(c, Math.floor((vnoise(X / 3, Y / 3, s0) - 0.5) * 10));
+        if (h2(col, row, s0 + 3) < 0.07 && Math.abs(lx - ly * 1.4 - 4) < 0.7) c = M.mortar;   // a crack
+        return c;
+      }
+      case 'strata': {
+        const yy = Y + (vnoise(X / 24, Y / 30, s0) - 0.5) * 14, band = Math.floor(yy / 7), f = yy - band * 7;
+        let c = pick(M.pal, h2(band, 2, s0));
+        if (f < 1) c = shade(c, 0.7);                                   // a bedding plane
+        else if (f < 2) c = add(c, 9);
+        if (h2(Math.floor(X / 11), band, s0) < 0.12 && Math.abs((X % 11) - 5 - (f - 3) * 0.5) < 0.6) c = shade(c, 0.6);   // a fracture
+        return add(c, Math.floor((h2(X, Y, s0) - 0.5) * 8));
+      }
+      case 'art': {
+        const i = (((Y % GT.height) + GT.height) % GT.height * GT.width + (((X % GT.width) + GT.width) % GT.width)) * 4;
+        return [GT.data[i], GT.data[i + 1], GT.data[i + 2]];
+      }
+      default: return M.pal[0];
+    }
+  };
+
+  // ---- 2. every solid cell, with depth, caps, undersides, rim light, rounding and erosion ----
+  for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
+    const ch = at(cx, cy);
+    if (!SOLID.includes(ch) || ch === 'x') continue;
+    const oN = !solidC(cx, cy - 1) && at(cx, cy - 1) !== ':', oS = !solidC(cx, cy + 1), oW = !solidC(cx - 1, cy), oE = !solidC(cx + 1, cy);
+    const dep = depth[cy * W + cx];
+    if (ch === '=') { plank(cx, cy, oN, oS); continue; }
+    for (let py = 0; py < C; py++) for (let px = 0; px < C; px++) {
+      const X = cx * C + px, Y = cy * C + py;
+      // distance to the nearest open edge (in fine px) for the shading
+      let e = 99;
+      if (oN) e = Math.min(e, py); if (oS) e = Math.min(e, C - 1 - py); if (oW) e = Math.min(e, px); if (oE) e = Math.min(e, C - 1 - px);
+      const dist = dep <= 1 ? (dep === 0 ? e : C + Math.min(e, 8)) : dep * C;
+      // convex corners: round them off (into open air)
+      const R = M.round;
+      if (R) {
+        const cornerOut = (ox, oy) => { const dx = ox - R, dy = oy - R; return dx < 0 && dy < 0 && dx * dx + dy * dy > R * R; };
+        if (oN && oW && cornerOut(px, py)) continue;
+        if (oN && oE && cornerOut(C - 1 - px, py)) continue;
+        if (oS && oW && cornerOut(px, C - 1 - py)) continue;
+        if (oS && oE && cornerOut(C - 1 - px, C - 1 - py)) continue;
+      }
+      // organic biomes: the open faces are eroded and uneven
+      if (M.erode && e === 0 && h2(X, Y, s0 + 11) < M.erode && !oN) continue;
+      if (M.erode && oN && py === 0 && h2(Math.floor(X / 3), cy, s0 + 12) < M.erode * 0.5) continue;
+      let c = body(X, Y);
+      // volume: darker the deeper inside the rock
+      c = shade(c, 0.5 + 0.5 * Math.max(0, 1 - dist / 44));
+      // moonlight from the upper left: lit open-left faces, shadowed open-right faces
+      if (oW && px === 0) c = add(c, 18); else if (oW && px === 1) c = add(c, 7);
+      if (oE && px === C - 1) c = shade(c, 0.75);
+      // the surface cap and the undersides (drawn as pieces instead when there is art)
+      if (oN && py < 5 && M.cap !== 'art') c = capPixel(c, X, Y, py, cx);
+      if (oS && py >= C - 3 && M.under !== 'art') c = underPixel(c, X, py);
+      set(X, Y, c);
+    }
+    if (oN && M.cap !== 'art') capAbove(cx, cy);
+    if (oS && M.under !== 'art') hangBelow(cx, cy);
+  }
+
+  function capPixel(c, X, Y, py, cx) {
+    const P = M.capPal;
+    switch (M.cap) {
+      case 'grass': { const edge = 2 + Math.floor(h2(X, 1, s0) * 2.5); return py < edge ? (py === 0 ? P[2] : P[h2(X, Y, s0) < 0.5 ? 1 : 0]) : py === edge ? P[3] : c; }
+      case 'moss': { const edge = 1 + Math.floor(vnoise(X / 3, 0, s0) * 3.2); return py < edge ? (py === 0 ? P[2] : P[h2(X, Y, s0) < 0.4 ? 1 : 0]) : c; }
+      case 'gravel': { if (py > 2) return c; const v = voro(X, Y, 3, s0 + 5); return v.d2 - v.d1 < 0.8 ? P[2] : py === 0 ? P[3] : P[h2(v.id, 2, s0) < 0.5 ? 0 : 1]; }
+      case 'paving': case 'flag': {
+        if (py > 3) return c;
+        const seam = (X % (M.cap === 'flag' ? 22 : 15)) === 0;
+        if (py === 3) return P[3];
+        if (seam) return P[3];
+        return py === 0 ? P[2] : py === 1 ? P[1] : P[0];
+      }
+      case 'marble': {
+        if (py > 4) return c;
+        if (py === 0) return P[2];
+        if (py === 4) return P[3];
+        return (Math.floor(X / 8) + (py > 2 ? 1 : 0)) % 2 ? P[0] : P[1];
+      }
+      default: return c;
+    }
+  }
+  function underPixel(c, X, py) {
+    switch (M.under) {
+      case 'drips': return py >= C - 2 ? (h2(X, 3, s0) < 0.5 ? [40, 70, 58] : [30, 52, 44]) : c;    // a slime band
+      case 'trim': case 'chips': return py === C - 1 ? shade(c, 0.6) : c;
+      case 'corbel': return py === C - 1 ? shade(c, 0.55) : py === C - 2 ? add(c, 8) : c;
+      default: return py === C - 1 ? shade(c, 0.7) : c;
+    }
+  }
+  // things that rise above a surface into the air
+  function capAbove(cx, cy) {
+    const x0 = cx * C, y0 = cy * C, P = M.capPal;
+    for (let px = 0; px < C; px++) {
+      const X = x0 + px;
+      if (M.cap === 'grass') {
+        const r = h2(X, 7, s0);
+        if (r < 0.45) { const hgt = 1 + Math.floor(h2(X, 8, s0) * 4), lean = h2(X, 9, s0) < 0.5 ? 0 : 1; for (let k = 1; k <= hgt; k++) set(X + (k > 2 ? lean : 0), y0 - k, k === hgt ? P[2] : P[1]); }
+        if (r > 0.97) for (let k = 1; k <= 2; k++) set(X, y0 - k, [150, 120, 140]);          // a pale flower
+      } else if (M.cap === 'moss') {
+        if (h2(Math.floor(X / 4), 5, s0) < 0.4 && px % 4 !== 3) set(X, y0 - 1, P[1]);
+      } else if (M.cap === 'gravel') {
+        if (h2(X, 6, s0) < 0.12) set(X, y0 - 1, P[3]);
+      } else if (M.cap === 'paving' || M.cap === 'flag') {
+        if (h2(Math.floor(X / 3), 4, s0) < 0.05) { set(X, y0 - 1, P[0]); }                        // a loose chip
+      }
+    }
+  }
+  // things that hang below an overhang
+  function hangBelow(cx, cy) {
+    const x0 = cx * C, y1 = cy * C + C;
+    if (at(cx, cy + 1) === ' ') return;
+    for (let px = 1; px < C - 1; px++) {
+      const X = x0 + px, r = h2(X, 21, s0);
+      if (M.under === 'stalactite' && r < 0.09) { const len = 3 + Math.floor(h2(X, 22, s0) * 9); for (let k = 0; k < len; k++) { const half = Math.floor((1 - k / len) * 2); for (let w = -half; w <= half; w++) set(X + w, y1 + k, k < 2 ? M.pal[3] : M.pal[w === -half ? 3 : 1]); } }
+      else if (M.under === 'drips' && r < 0.08) { const len = 2 + Math.floor(h2(X, 22, s0) * 5); for (let k = 0; k < len; k++) set(X, y1 + k, k === len - 1 ? [110, 150, 135] : [34, 58, 48]); }
+      else if (M.under === 'roots' && r < 0.1) { let xx = X; const len = 4 + Math.floor(h2(X, 22, s0) * 10); for (let k = 0; k < len; k++) { set(xx, y1 + k, [52, 36, 34]); if (h2(X, k, s0) < 0.25) xx += h2(X, k + 50, s0) < 0.5 ? -1 : 1; } }
+      else if (M.under === 'corbel' && (X % 24) === 6) { for (let k = 0; k < 5; k++) for (let w = 0; w < 6 - k; w++) set(X + w, y1 + k, k === 0 ? M.pal[2] : M.pal[1]); }
+      else if (M.under === 'chips' && r < 0.12) set(X, y1, M.pal[3]);
+    }
+  }
+  // timber scaffolding: two boards with grain and nails, shadowed underneath, a bracket under each end
+  function plank(cx, cy, oN, oS) {
+    const x0 = cx * C, y0 = cy * C, wood = hx('#4a342a', '#5c4234', '#6e5040', '#2e2018', '#8a6a52');
+    for (let py = 0; py < 12; py++) for (let px = 0; px < C; px++) {
+      const X = x0 + px, Y = y0 + py, board = py < 6 ? 0 : 1;
+      let c = py === 0 ? wood[4] : py === 5 || py === 11 ? wood[3] : py === 6 ? wood[2] : wood[h2(Math.floor(X / 3), board, s0) < 0.5 ? 1 : 0];
+      if (py > 0 && py < 5 && h2(X, Y, s0) < 0.12) c = wood[3];      // grain
+      if (((X + board * 9) % 26 === 2 && (py === 2 || py === 8))) c = [170, 160, 150];   // nails
+      set(X, Y, c);
+    }
+    for (let py = 12; py < C; py++) for (let px = 0; px < C; px++) clr(x0 + px, y0 + py);   // the boards are thinner than the cell
+    if (!solidC(cx - 1, cy) || !solidC(cx + 1, cy)) {
+      const bx = !solidC(cx - 1, cy) ? x0 + 3 : x0 + C - 6;
+      for (let k = 0; k < 10; k++) { set(bx + (k >> 2), y0 + 12 + k, wood[3]); set(bx + 1 + (k >> 2), y0 + 12 + k, wood[0]); }
+    }
+    void oN; void oS;
+  }
+  g.putImageData(img, 0, 0);
+
+  // ---- 3. constructions that sit on the material (canvas is 1:1 fine pixels here) ----
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+  const F = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  // surface runs: contiguous solid cells open above, on the same row
+  const runs = [];
+  for (let cy = 1; cy < H; cy++) {
+    let s = -1;
+    for (let cx = 0; cx <= W; cx++) {
+      const ok = cx < W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy - 1) && at(cx, cy - 1) !== ':' && at(cx, cy - 1) !== ' ';
+      if (ok && s < 0) s = cx;
+      if (!ok && s >= 0) { runs.push({ y: cy, x0: s, x1: cx - 1 }); s = -1; }
+    }
+  }
+  for (const r of runs) {
+    const len = r.x1 - r.x0 + 1, top = r.y * C, a = r.x0 * C, b = (r.x1 + 1) * C;
+    if (L.biome === 'bridge' && len >= 6) {                         // an iron railing along the span (behind you)
+      for (let x = a + 6; x < b - 4; x += 14) { F(x, top - 12, '#2a2e38', 2, 12); F(x, top - 12, '#5a6270', 1, 12); }
+      F(a + 6, top - 13, '#3a404c', b - a - 10, 2); F(a + 6, top - 13, '#6a7282', b - a - 10, 1);
+    }
+    if (L.biome === 'hall' && len >= 9) {                           // a carpet runner, red with a gold edge
+      F(a + 10, top + 1, '#5a1822', b - a - 20, 3); F(a + 10, top + 1, '#8a2a34', b - a - 20, 1); F(a + 10, top + 4, '#a08040', b - a - 20, 1);
+    }
+    if (L.biome === 'yard' && len >= 4) {                           // a low bush now and then
+      for (let x = a + 8; x < b - 12; x += 40 + Math.floor(h2(x, r.y, s0) * 60)) {
+        if (h2(x, r.y, s0 + 1) < 0.5) continue;
+        const w = 10 + Math.floor(h2(x, 2, s0) * 10);
+        for (let k = 0; k < w; k++) { const hh = Math.round(Math.sin((k / w) * Math.PI) * (5 + h2(x, 3, s0) * 4)); F(x + k, top - hh, k < w / 3 ? '#56603f' : '#3f4a34', 1, hh); if (hh > 2) F(x + k, top - hh, '#717a4c', 1, 1); }
+      }
+    }
+  }
+  // timber posts braced against rock faces in the Shaft
+  if (L.biome === 'shaft') {
+    for (let cx = 1; cx < W - 1; cx++) for (let cy = 2; cy < H - 4; cy++) {
+      if (!solidC(cx, cy) || solidC(cx + 1, cy) || h2(cx, cy, s0 + 40) > 0.08) continue;
+      let n = 0; while (n < 6 && solidC(cx, cy + n) && !solidC(cx + 1, cy + n)) n++;
+      if (n < 4) continue;
+      const x = (cx + 1) * C, y = cy * C;
+      F(x, y, '#3a2a20', 5, n * C); F(x, y, '#5c4234', 1, n * C); F(x + 4, y, '#24180f', 1, n * C);
+      F(x - 3, y + 4, '#4a342a', 9, 3); F(x - 3, y + 4, '#6e5040', 9, 1);
+      cy += n;
+    }
+  }
+  if (art) placeArt(g, art, runs, L, at, solidC, s0);
+  g.restore();
+  return true;
+}
+
+// Generated edge pieces along a level's shapes: grass strips tiled along every
+// surface (their grass band on the surface line), rounded caps overhanging
+// exposed corners, roots under overhangs, vines down cliff faces, and rocks,
+// rubble and bushes sitting in the grass.
+function placeArt(g, art, runs, L, at, solidC, s0) {
+  const E = art.man.edges, I = art.img;
+  const put = (e, x, y, flip) => {
+    const im = I[e.img];
+    if (!flip) g.drawImage(im, Math.round(x), Math.round(y));
+    else { g.save(); g.translate(Math.round(x) + e.w, Math.round(y)); g.scale(-1, 1); g.drawImage(im, 0, 0); g.restore(); }
+  };
+  const pick = (list, k) => list[Math.floor(h2(k, 77, s0) * list.length)];
+  for (const r of runs) {
+    const top = r.y * C, a = r.x0 * C, b = (r.x1 + 1) * C;
+    // grass along the whole run, its band on the surface line
+    let x = a, k = 0;
+    while (x < b) {
+      const e = pick(E.grass, r.y * 131 + k++);
+      const w = Math.min(e.w - 8, b - x);
+      g.drawImage(I[e.img], 4, 0, w, e.h, x, top - e.band, w, e.h);
+      x += w;
+    }
+    // exposed corners: a rounded cap overhanging the edge
+    const openL = !solidC(r.x0 - 1, r.y), openR = !solidC(r.x1 + 1, r.y);
+    if (openL && E.cap) { const e = pick(E.cap, r.y * 7 + r.x0); put(e, a - 7, top - e.band, false); }
+    if (openR && E.cap) { const e = pick(E.cap, r.y * 7 + r.x1 + 1); put(e, b - e.w + 7, top - e.band, true); }
+    // vines down a cliff face from an exposed corner
+    if (E.vine) {
+      if (openL && !solidC(r.x0 - 1, r.y + 1) && h2(r.x0, r.y, s0 + 5) < 0.45) { const e = pick(E.vine, r.x0); put(e, a - 2, top + 2, false); }
+      if (openR && !solidC(r.x1 + 1, r.y + 1) && h2(r.x1, r.y, s0 + 6) < 0.45) { const e = pick(E.vine, r.x1); put(e, b - e.w + 2, top + 2, true); }
+    }
+    // things sitting in the grass
+    if (b - a >= 48) {
+      for (let px = a + 14 + Math.floor(h2(r.y, r.x0, s0) * 40); px < b - 24; px += 70 + Math.floor(h2(px, r.y, s0 + 2) * 90)) {
+        const roll = h2(px, r.y, s0 + 3);
+        const list = roll < 0.4 ? E.bush : roll < 0.75 ? E.rock : E.rubble;
+        if (!list) continue;
+        const e = pick(list, px);
+        if (px + e.w > b - 4) continue;
+        put(e, px, top - e.h + (list === E.bush ? 3 : 4), h2(px, 9, s0) < 0.5);
+      }
+    }
+  }
+  // roots under overhangs
+  if (E.roots) {
+    const G = L.grid;
+    for (let cy = 1; cy < G.H - 1; cy++) {
+      let s = -1;
+      for (let cx = 0; cx <= G.W; cx++) {
+        const ok = cx < G.W && solidC(cx, cy) && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ';
+        if (ok && s < 0) s = cx;
+        if (!ok && s >= 0) {
+          const a = s * C, b = cx * C, y = (cy + 1) * C - 2;
+          for (let px = a + 4 + Math.floor(h2(s, cy, s0) * 20); px < b - 16; px += 34 + Math.floor(h2(px, cy, s0 + 8) * 50)) {
+            const e = pick(E.roots, px * 3 + cy); put(e, px, y, h2(px, cy, s0 + 9) < 0.5);
+          }
+          s = -1;
+        }
+      }
+    }
+  }
+}

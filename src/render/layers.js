@@ -5,6 +5,7 @@
 //
 // Outdoors:  sky + moon (0.04) -> distant skyline (0.12) -> ruins in fog (0.3) -> near ruins (0.55) -> [playfield] -> foreground (1.3)
 // Indoors:   darkness -> deep colonnade (0.35) -> near back wall with openings (0.8) -> [playfield] -> foreground (1.3)
+import { ART } from './assets.js';
 const FW = 640, FH = 360;   // the canvas, in fine pixels
 
 function seeded(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -57,7 +58,9 @@ export class Layers {
     this.look = LOOKS[level.biome];
     this.rnd = seeded(level.depth * 977 + 13);
     this.groundY = level.spawn ? level.spawn.y + 10 : level.h * 0.7;
-    if (this.look.out) this.buildOutdoor(); else this.buildIndoor();
+    this.art = ART[level.biome] || null;
+    if (this.art && this.look.out) this.buildOutdoorArt();
+    else if (this.look.out) this.buildOutdoor(); else this.buildIndoor();
     this.buildForeground();
   }
 
@@ -93,6 +96,38 @@ export class Layers {
       { c: texturize(this.skyline(960, 240, P.far, P.farL, P.win, 'castle'), 0.45, 1, 8, 4), f: 0.12, base: 0.62 },
       { c: texturize(this.ruins(1280, 260, P.mid, P.midL, P.fog), 0.7, 2, 10, 5), f: 0.3, base: 0.72 },
       { c: texturize(this.nearRuins(1280, 260, P.near, P.nearL), 1, 3, 12, 6), f: 0.55, base: 0.85 },
+    ];
+  }
+
+  // generated art: the sky's gradient rebuilt at full size in its own colours
+  // (dithered between stops), its moon, clouds and stars at their true size;
+  // the three strips as drawn, every art pixel one game pixel
+  buildOutdoorArt() {
+    const { man, img } = this.art;
+    const sky = mk(FW + 64, FH), g = sky.getContext('2d'), st = man.sky.stops;
+    for (let y = 0; y < FH; y++) {
+      const t = (y / (FH - 1)) * (st.length - 1), i = Math.min(st.length - 2, Math.floor(t)), f = t - i;
+      for (let x = 0; x < sky.width; x++) {
+        const c = f > BAYER[(y & 3) * 4 + (x & 3)] / 16 ? st[i + 1] : st[i];
+        g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; g.fillRect(x, y, 1, 1);
+      }
+    }
+    g.drawImage(img[man.sky.overlay], 0, 0);
+    this.sky = sky;
+    // atmospheric depth: the further the layer, the more it takes on the horizon's colour
+    const hz = st[Math.round((st.length - 1) * 0.5)];   // the sky's colour about where the skylines stand
+    const haze = (im, k) => {
+      const c = mk(im.width, im.height), cg = c.getContext('2d');
+      cg.drawImage(im, 0, 0);
+      cg.globalCompositeOperation = 'source-atop'; cg.fillStyle = `rgba(${hz[0]},${hz[1]},${hz[2]},${k})`; cg.fillRect(0, 0, c.width, c.height);
+      return c;
+    };
+    const mixBase = (b, k) => b.map((v, i) => Math.round(v + (hz[i] - v) * k));
+    // 'drop': how far below the ground line the strip's base sits (fine px), so each skyline rises from behind the playfield
+    this.strips = [
+      { c: haze(img['far.png'], 0.32), f: 0.12, rgb: mixBase(man.far.base, 0.32), drop: 30, art: true },
+      { c: haze(img['mid.png'], 0.14), f: 0.3, rgb: mixBase(man.mid.base, 0.14), drop: 18, art: true },
+      { c: img['near.png'], f: 0.55, rgb: man.near.base, drop: 24, art: true },
     ];
   }
 
@@ -256,14 +291,18 @@ export class Layers {
       const ox = -Math.round(cam.x * s.f * 2), w = s.c.width;
       let oy;
       if (s.center) oy = -Math.round(cam.y * s.f * 2) % s.c.height;
-      else oy = Math.round(((this.groundY - cam.y) * s.f + 180 * s.base) * 2 - s.c.height + 60 * (1 - s.f));
+      else if (s.art) {
+        // the ground line on screen, followed only partly by distant layers (parallax in y)
+        const ground = (this.groundY - cam.y) * 2, ref = FH * 0.7, k = 0.35 + 0.65 * s.f;
+        oy = Math.round(ref + (ground - ref) * k + s.drop - s.c.height);
+      } else oy = Math.round(((this.groundY - cam.y) * s.f + 180 * s.base) * 2 - s.c.height + 60 * (1 - s.f));
       const x0 = ((ox % w) + w) % w - w;
       const rows = s.center ? [oy - s.c.height, oy, oy + s.c.height, oy + 2 * s.c.height] : [oy];
       for (const y of rows) for (let x = x0; x < FW; x += w) g.drawImage(s.c, x, y);
       if (!s.center && oy + s.c.height < FH) {
         // the strip's base continues down to the bottom of the view
-        const ctx = s.c.getContext('2d'), px = ctx.getImageData(0, s.c.height - 1, 1, 1).data;
-        g.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`; g.fillRect(0, oy + s.c.height, FW, FH);
+        if (!s.rgb) { const px = s.c.getContext('2d').getImageData(0, s.c.height - 1, 1, 1).data; s.rgb = [px[0], px[1], px[2]]; }
+        g.fillStyle = `rgb(${s.rgb[0]},${s.rgb[1]},${s.rgb[2]})`; g.fillRect(0, oy + s.c.height, FW, FH);
       }
     }
   }

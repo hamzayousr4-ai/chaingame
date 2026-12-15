@@ -10,6 +10,8 @@
 //   motes, embers, additive lights, foreground foliage
 import { BACKDROP, BACKDROP_W, BACKDROP_H } from './backdrop-data.js';
 import { Layers, LOOKS } from './layers.js';
+import { drawTerrain } from './terrain.js';
+import { onArt, preloadAll } from './assets.js';
 
 export const VW = 320, VH = 180;   // the view, in world units
 
@@ -78,13 +80,18 @@ function tint(g, x0, y0, w, h, color, kfn) {
 }
 
 export class Scene {
-  constructor() { this.levelId = null; }
+  constructor() {
+    this.levelId = null;
+    preloadAll();
+    onArt((biome) => { if (this.biome === biome) this.levelId = null; });   // rebuild with the art
+  }
 
   build(world) {
     this.levelId = world.level.id + ':' + world.levelSerial;
     if (!this.backdrop) { this.backdrop = new Image(); this.backdrop.src = BACKDROP; }
     if (!this.fogA) this.buildFog();
     if (!this.glowWarm) this.buildGlows();
+    this.biome = world.level.biome || null;
     this.layers = world.level.biome && LOOKS[world.level.biome] ? new Layers(world.level) : null;
     // stone tones for this level (restored to the default for the classic keep and the arena)
     if (!this.scDefault) this.scDefault = { ...SC };
@@ -227,7 +234,9 @@ export class Scene {
       }
     };
 
-    for (const s of solids) {
+    // generated levels: each biome's own material, drawn per pixel (terrain.js)
+    const terr = drawTerrain(c, L);
+    if (!terr) for (const s of solids) {
       const x0 = Math.max(0, s.x), x1 = Math.min(L.w, s.x + s.w), y0 = Math.max(0, s.y), y1 = Math.min(L.h, s.y + s.h);
       if (x1 <= x0 || y1 <= y0) continue;
       if (s.wood) {
@@ -308,7 +317,7 @@ export class Scene {
       }
     }
     // rubble along walkable tops
-    for (const s of solids) {
+    if (!terr) for (const s of solids) {
       if (s.mat !== 'ground' && s.mat !== 'rampart') continue;
       for (let i = 0; i < s.w / 34; i++) {
         const rx = s.x + 6 + Math.floor(rnd() * Math.max(1, s.w - 12));
@@ -343,7 +352,7 @@ export class Scene {
       P(ex - 2, ey - 2, SC.emblem, 5, 5); P(ex - 1, ey - 1, SC.banner, 3, 3); P(ex, ey, SC.emblem);
     }
     // grime / ambient occlusion: floors darken with depth, walls toward their feet, everything under an overhang
-    for (const s of solids) {
+    if (!terr) for (const s of solids) {
       if (s.mat === 'ground') tint(g, s.x, s.y + 4, s.w, s.h - 4, '#0a0610', (x, y) => Math.min(0.6, (y - s.y) / 40));
       if (s.mat === 'tower') { const top = s.y + s.h - 90; tint(g, s.x, top, s.w, 90, '#0a0610', (x, y) => Math.max(0, (y - top) / 90) * 0.45); }
       if (s.mat === 'ledge' || s.mat === 'beam' || s.mat === 'rampart' || s.mat === 'ground') {
@@ -351,7 +360,7 @@ export class Scene {
       }
     }
     // ivy creeping down open wall faces
-    for (const s of solids) {
+    if (!terr) for (const s of solids) {
       if (s.mat !== 'tower') continue;
       const n = Math.floor(Math.min(L.h, s.y + s.h) - Math.max(0, s.y)) / 60;
       for (let k = 0; k < n; k++) {
