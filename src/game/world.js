@@ -24,6 +24,7 @@ import { Chain } from './chain.js';
 import { Enemy } from './enemies.js';
 import { Waves } from './waves.js';
 import { Impacts } from './impact.js';
+import { Critters } from './critters.js';
 import { Camera, HitStop, Particles } from '../core/fx.js';
 import { approach, clamp, sign } from '../core/math.js';
 import { sfx } from '../core/audio.js';
@@ -81,6 +82,7 @@ export class World {
     this.hero = new Hero(this, L.spawn.x, L.spawn.y);
     this.chain = new Chain(this);
     this.chain.reset();
+    this.critters = new Critters(this);
     this.particles.list = [];
     this.waves = new Waves(this);
     this.director = null;
@@ -367,6 +369,7 @@ export class World {
     if (this.state === 'play') this.time += dt;
     if (this.state === 'title') { this.hero.update(dt, inp); this.hero.move(dt); this.chain.control(dt, inp, this.hero.aim); this.chain.integrate(dt); this.chain.solve(dt); this.chain.updateLinks(dt); this.hero.updateScarf(dt); return; }
 
+    this.critters.update(dt);
     // 1. intent and forces
     this.hero.update(dt, inp);
     this.chain.control(dt, inp, this.hero.aim);

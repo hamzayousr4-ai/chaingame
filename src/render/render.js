@@ -86,6 +86,7 @@ export class Renderer {
     g.imageSmoothingEnabled = false;
     // scene.drawBack leaves the transform at world scale with camera shake applied
     this.scene.drawBack(g, world, time, cam, RS);
+    if (world.critters) world.critters.draw(g, cam, time);
     this.drawRing(world);
     for (const c of world.crates) this.drawCrate(c, time);
     this.drawDecals(world);

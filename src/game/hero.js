@@ -262,7 +262,7 @@ export class Hero {
       // landing reads by height: a soft tap, a dust puff, or a hard landing with a dip and a thump
       this.squash = Math.min(0.32, vyIn / 2000);
       if (vyIn > 250) { sfx.land(vyIn); w.particles.dust(b.x, b.y + b.hh, Math.round(2 + vyIn / 90), 20 + vyIn / 12); }
-      if (vyIn > 420) { sfx.hardLand(vyIn); w.particles.spray(b.x, b.y + b.hh, 0, -1, Math.round(vyIn / 80), 60 + vyIn / 8); w.camera.kick(0, 1, Math.min(2.5, (vyIn - 420) / 160)); }
+      if (vyIn > 420) { if (w.critters) w.critters.shake(b.x, b.y, Math.min(1, (vyIn - 380) / 300)); sfx.hardLand(vyIn); w.particles.spray(b.x, b.y + b.hh, 0, -1, Math.round(vyIn / 80), 60 + vyIn / 8); w.camera.kick(0, 1, Math.min(2.5, (vyIn - 420) / 160)); }
     }
     // first step from standing: a little push-off puff
     if (ground && Math.abs(b.vx) > 40 && Math.abs(this.prevVx || 0) < 15) w.particles.dust(b.x - Math.sign(b.vx) * 4, b.y + b.hh, 2, 20);

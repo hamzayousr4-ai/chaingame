@@ -362,6 +362,21 @@ export class Scene {
         vine(fx, Math.max(0, s.y) + Math.floor(rnd() * Math.max(1, Math.min(L.h, s.y + s.h) - Math.max(0, s.y) - 30)), 10 + Math.floor(rnd() * 26));
       }
     }
+    // found words: a fallen Keeper's remains, or a carved tablet (fine grid)
+    for (const lo of L.lore || []) {
+      const x = lo.x, y = lo.y;
+      if (lo.kind === 'tablet') {
+        H(x - 4, y - 9, SC.stoneD, 8, 9); H(x - 3.5, y - 9.5, SC.stoneL, 7, 0.5); H(x - 4, y - 9, SC.stoneL, 0.5, 9);
+        for (let k = 0; k < 4; k++) H(x - 2.5, y - 7.5 + k * 1.5, SC.mortar, 2 + ((k * 7) % 4), 0.5);
+        H(x - 4.5, y - 0.5, SC.stone, 9, 0.5);
+      } else {
+        // slumped against nothing: skull, ribs, a rusted chain coiled beside them
+        H(x - 3, y - 3, '#bdb2a4', 2.5, 2); H(x - 2.5, y - 2, '#3a2e2a', 0.5, 0.5); H(x - 1.5, y - 2, '#3a2e2a', 0.5, 0.5); H(x - 3, y - 1, '#9e9284', 2, 1);
+        for (let k = 0; k < 3; k++) H(x + 0.5 + k, y - 1.5, '#a89c8e', 0.5, 1.5);
+        H(x + 0.5, y - 2, '#bdb2a4', 3, 0.5); H(x + 4, y - 0.5, '#bdb2a4', 2.5, 0.5);
+        for (let k = 0; k < 5; k++) H(x + 1 + k * 1.2, y - 0.5 - (k % 2) * 0.5, k % 2 ? '#6a4a3a' : '#4a3a34', 1, 0.5);
+      }
+    }
     // candles, pipes, rubble (generated rooms)
     for (const cd of L.decor.candles || []) { P(cd.x - 4, cd.y - 3, '#d8cbb4', 2, 3); P(cd.x - 1, cd.y - 5, '#e6dcc6', 2, 5); P(cd.x + 2, cd.y - 2, '#cbbca4', 2, 2); }
     for (const pp of L.decor.pipes || []) { P(pp.x - 6, pp.y - 2, '#3a3d3a', 12, 5); P(pp.x - 6, pp.y - 2, '#5f6660', 12, 1); P(pp.x - 2, pp.y + 3, '#2a2d2a', 4, 3); P(pp.x - 1, pp.y + 6, '#4a6a62', 2, 1); }
@@ -428,10 +443,18 @@ export class Scene {
     const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
     const L = world.level, dec = L.decor;
     const vis = (x, y, m = 40) => x > cam.x - m && x < cam.x + VW + m && y > cam.y - m - 60 && y < cam.y + VH + m;
+    // brushing past (or swinging through) a hanging chain or lantern sets it swinging
+    const hb = world.hero.body;
+    this.swayKick = this.swayKick || new Map();
     const sway = (x, top, len, phase) => {
+      const key = x * 10007 + top;
+      let kick = this.swayKick.get(key) || { a: 0, v: 0 };
+      if (Math.abs(hb.x - x) < 10 && hb.y + hb.hh > top && hb.y - hb.hh < top + len + 6 && Math.abs(hb.vx) > 60) kick.v += hb.vx * 0.004;
+      kick.v += (-kick.a * 9 - kick.v * 1.6) * (1 / 60); kick.a += kick.v * (1 / 60);
+      this.swayKick.set(key, kick);
       let px = x, py = top;
       for (let k = 0; k < len; k += 2) {
-        const off = Math.sin(t * 1.3 + phase) * (k / len) * 2;
+        const off = (Math.sin(t * 1.3 + phase) * 2 + kick.a * 10) * (k / len);
         px = x + off; py = top + k;
         P(px, py, k % 4 ? SC.iron : SC.ironD);
       }

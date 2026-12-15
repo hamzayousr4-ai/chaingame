@@ -57,6 +57,8 @@ export class Impacts {
     const I = this.intensity(o);
     const env = o.kind === 'env' || o.kind === 'wall' || o.kind === 'spike';
     const tier = env ? 'env' : I >= 0.7 ? 'crush' : I >= 0.3 ? 'heavy' : 'light';
+    // heavy slams shake the room: dust from the ceiling, roosting bats take off
+    if (w.critters && (tier === 'crush' || (env && I > 0.45))) w.critters.shake(o.x, o.y, I);
     const n = norm(o.nx || 0, o.ny || 0);
     const nx = n.l ? n.x : 0, ny = n.l ? n.y : -1;
     const P = w.particles, fx = CFG.fxDebris;

@@ -161,6 +161,13 @@ export class KeepDirector {
     const X = w.level.exit;
     if (X && !this.exiting && !hero.dead && Math.abs(hb.x - X.x) < 10 && Math.abs(hb.y + hb.hh - X.y) < 10) { this.exiting = true; w.exitReached = true; sfx.shrine(); }
 
+    // found words: stand by the remains or a tablet to read it (once per visit)
+    for (const lo of w.level.lore || []) {
+      const near = !hero.dead && Math.abs(hb.x - lo.x) < 14 && Math.abs(hb.y + hb.hh - lo.y) < 12;
+      if (near && !lo.reading) { lo.reading = true; this.hint = { h: { kbm: lo.text, pad: lo.text, lore: true }, t: 4.5 }; }
+      if (!near && Math.abs(hb.x - lo.x) > 40) lo.reading = false;
+    }
+
     this.updateHints();
   }
 

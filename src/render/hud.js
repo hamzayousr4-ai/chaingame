@@ -91,7 +91,15 @@ export function drawHud(g, world, t) {
   if (d && d.hint) {
     const h = d.hint, txt = world.lastDevice === 'pad' ? h.h.pad : h.h.kbm;
     g.globalAlpha = Math.min(1, h.t * 2, (5 - h.t) * 3) * 0.9;
-    drawText(g, txt, Math.round(W / 2 - textWidth(txt) / 2), H - 14, '#d8cfdf');
+    // found words are warmer than control hints, and wrap onto two lines when long
+    const col = h.h.lore ? '#cdbb9e' : '#d8cfdf';
+    if (textWidth(txt) > W - 16) {
+      const words = txt.split(' '); let a = '', i = 0;
+      while (i < words.length && textWidth(a + words[i]) < textWidth(txt) / 2) a += words[i++] + ' ';
+      const b = words.slice(i).join(' '); a = a.trim();
+      drawText(g, a, Math.round(W / 2 - textWidth(a) / 2), H - 24, col);
+      drawText(g, b, Math.round(W / 2 - textWidth(b) / 2), H - 14, col);
+    } else drawText(g, txt, Math.round(W / 2 - textWidth(txt) / 2), H - 14, col);
     g.globalAlpha = 1;
   }
   if (world.lockedTether > 0) {

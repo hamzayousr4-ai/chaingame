@@ -289,6 +289,17 @@ function buildEncounters(placed, B, depth, rng, G) {
 
 const REWARDS = ['heart', 'grip', 'links'];
 
+// Found words: remains of earlier Keepers and carved tablets. Kept spare and
+// atmospheric on purpose, so they never contradict the story as it grows.
+const LORE = {
+  yard: ['A Keeper fell here. The chain did not.', 'The gate was built to keep the Keeper in.', 'Scratched into the stone: one more climb.'],
+  bridge: ['They broke the bridge so nothing could cross. Something always does.', 'A chain rusted to the rail. No Keeper on the end of it.', 'Do not look down. Look for iron.'],
+  well: ['Count the steps going down. They are never the same coming up.', 'Water remembers. So does iron.', 'Whoever drowned here kept hold of the chain.'],
+  shaft: ['The bell rang once for every Keeper who climbed. It is silent now.', 'Trust the chain, not the rope.', 'Carved low on the beam: almost there.'],
+  rampart: ['From the wall you can see the whole keep. It cannot see you yet.', 'The last watch ended. No one relieved it.', 'Their names were cut here. Most are worn away.'],
+  hall: ['The throne is empty. The chair is not the throne.', 'Hold the hall and you hold the keep. Hold the keep and it holds you.', 'The last Keeper\'s chain hangs over the door. Waiting.'],
+};
+
 export function generateBiome(runSeed, biomeIndex) {
   const B = BIOMES[biomeIndex];
   const errors = [];
@@ -369,7 +380,7 @@ function toLevel(B, depth, runSeed, placed, g, W, H, G, marks, info, rng) {
         relics.push({ id: `R${ri}-${m.x}`, kind, x: cx, y: floor - 18, from: m.room.type === 'elite' ? m.room.encounter : null });
         break;
       }
-      case '?': lore.push({ x: cx, y: floor, room: m.room.t.id }); break;
+      case '?': { const lines = LORE[B.id] || LORE.yard; lore.push({ x: cx, y: floor, room: m.room.t.id, kind: lore.length % 2 ? 'tablet' : 'remains', text: lines[(lore.length + depth + hashSeed(runSeed)) % lines.length] }); break; }
       case 'L': { const top = ceil(m.x, m.y); decor.lanterns.push({ x: cx, top, len: Math.max(6, cy - top) }); break; }
       case 'b': decor.banners.push({ x: cx, y: ceil(m.x, m.y), h: 26 + (m.x % 3) * 4 }); break;
       case 'h': { const top = ceil(m.x, m.y); decor.hangingChains.push({ x: cx, top, len: 14 + (m.x % 4) * 6 }); break; }
