@@ -10,7 +10,7 @@
 //   motes, embers, additive lights, foreground foliage
 import { BACKDROP, BACKDROP_W, BACKDROP_H } from './backdrop-data.js';
 import { Layers, LOOKS } from './layers.js';
-import { drawTerrain } from './terrain.js';
+import { drawTerrainSteps } from './terrain.js';
 import { onArt, preloadAll, drawProp, PROPS } from './assets.js';
 import { fineChain, F as FP, IRON } from './fine.js';
 
@@ -84,7 +84,7 @@ export class Scene {
   constructor() {
     this.levelId = null;
     preloadAll();
-    onArt((biome) => { if (this.biome === biome || biome === '*props') this.levelId = null; });   // rebuild with the art
+    onArt((biome) => { if (this.biome === biome || biome === '*props') this.levelId = null; this.job = null; });   // rebuild with the art
   }
 
   build(world) {
@@ -92,12 +92,44 @@ export class Scene {
     if (!this.backdrop) { this.backdrop = new Image(); this.backdrop.src = BACKDROP; }
     if (!this.fogA) this.buildFog();
     if (!this.glowWarm) this.buildGlows();
+    if (!this.scDefault) this.scDefault = { ...SC };
+    // built ahead while the last biome was played (see prebuild): take it over
+    const job = this.job;
+    if (job && job.key === world.level.id) {
+      while (!job.done) this.tick(1e9);
+      this.job = null;
+      this.biome = job.out.biome; this.layers = job.out.layers; this.level = job.out.level; this.fg = job.out.fg;
+      Object.assign(SC, this.scDefault, STONE[world.level.biome] || {});
+      return;
+    }
     this.biome = world.level.biome || null;
     this.layers = world.level.biome && LOOKS[world.level.biome] ? new Layers(world.level) : null;
     // stone tones for this level (restored to the default for the classic keep and the arena)
-    if (!this.scDefault) this.scDefault = { ...SC };
     Object.assign(SC, this.scDefault, STONE[world.level.biome] || {});
     this.buildLevel(world);
+  }
+
+  // The next biome's backdrop and terrain, built a few milliseconds per frame
+  // while you play this one, so crossing a join never stalls the game.
+  prebuild(L) {
+    if (!this.scDefault) this.scDefault = { ...SC };
+    const out = { biome: L.biome || null };
+    const self = this;
+    const it = (function* () {
+      out.layers = L.biome && LOOKS[L.biome] ? new Layers(L) : null;
+      yield;
+      yield* self.buildLevelSteps({ level: L, spikes: L.spikes }, out);
+    })();
+    this.job = { key: L.id, biome: L.biome, out, it, done: false };
+  }
+  tick(budgetMs) {
+    const job = this.job;
+    if (!job || job.done) return;
+    const saved = { ...SC };
+    Object.assign(SC, this.scDefault, STONE[job.biome] || {});
+    const t0 = performance.now();
+    while (performance.now() - t0 < budgetMs) { if (job.it.next().done) { job.done = true; break; } }
+    Object.assign(SC, saved);
   }
 
   buildFog() {
@@ -130,6 +162,10 @@ export class Scene {
 
   // ---------------- level stone + static decor ----------------
   buildLevel(world) {
+    const it = this.buildLevelSteps(world, this);
+    while (!it.next().done);
+  }
+  *buildLevelSteps(world, out) {
     const L = world.level;
     // Built at 2x (same pixel density as the characters): shapes are laid out
     // in world pixels, then a fine pass adds half-pixel detail (H).
@@ -236,7 +272,7 @@ export class Scene {
     };
 
     // generated levels: each biome's own material, drawn per pixel (terrain.js)
-    const terr = drawTerrain(c, L);
+    const terr = yield* drawTerrainSteps(c, L);
     if (!terr) for (const s of solids) {
       const x0 = Math.max(0, s.x), x1 = Math.min(L.w, s.x + s.w), y0 = Math.max(0, s.y), y1 = Math.min(L.h, s.y + s.h);
       if (x1 <= x0 || y1 <= y0) continue;
@@ -413,7 +449,7 @@ export class Scene {
       g.globalCompositeOperation = 'source-over';
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
-    this.level = c;
+    out.level = c;
 
     // foreground foliage clusters (world space, drawn over entities)
     const f = canvas(L.w, L.h), fg = f.getContext('2d');
@@ -426,7 +462,7 @@ export class Scene {
         fg.fillRect(x, y, 3, 2); fg.fillRect(x + 1, y - 1, 1, 1);
       }
     }
-    this.fg = f;
+    out.fg = f;
   }
 
   // ---------------- per frame ----------------

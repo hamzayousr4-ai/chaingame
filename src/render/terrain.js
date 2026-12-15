@@ -49,7 +49,16 @@ export const MATS = {
     cap: 'marble', capPal: hx('#5e3a46', '#3a2430', '#a2707c', '#2a1820'), under: 'corbel', round: 1, erode: 0 },
 };
 
+// drawTerrain runs the whole job at once; drawTerrainSteps yields between rows,
+// so the next biome's terrain can be drawn a few milliseconds per frame while
+// you play the current one (a join must not stall the game).
 export function drawTerrain(canvas, L) {
+  const it = drawTerrainSteps(canvas, L);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+export function* drawTerrainSteps(canvas, L) {
   const M0 = MATS[L.biome];
   if (!M0 || !L.grid) return false;
   // generated art for this biome: the body is its ground texture, the edges its pieces
@@ -156,6 +165,7 @@ export function drawTerrain(canvas, L) {
   // Tunnels, tower insides and caves are walled behind, so the sky never shows
   // through rock. Darker under the ceiling, like the light falls in from the openings.
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
+    if (cx === 0 && (cy & 3) === 0) yield;
     const ch = at(cx, cy);
     if (ch !== ',' && ch !== ';') continue;
     let k = 0; while (k < 4 && !solidC(cx, cy - 1 - k)) k++;
@@ -168,7 +178,7 @@ export function drawTerrain(canvas, L) {
         c = lx === 0 || ly === 0 ? [24, 19, 29] : pierPal[Math.floor(h2(Math.floor((X + off) / 14), row, s0 + 21) * pierPal.length)];
         c = shade(c, 0.52);
         if (ly === 1 && lx !== 0) c = add(c, 6);
-      } else c = shade(body(X, Y), 0.36);
+      } else c = shade(body(X, Y), 0.5);
       let f = k < 3 ? 0.62 + 0.12 * k + 0.1 * (py / C) : 1;
       if (sideW && px < 4) f *= 0.8 + px * 0.05;
       if (sideE && px > C - 5) f *= 0.8 + (C - 1 - px) * 0.05;
@@ -178,6 +188,7 @@ export function drawTerrain(canvas, L) {
 
   // ---- 2. every solid cell, with depth, caps, undersides, rim light, rounding and erosion ----
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
+    if (cx === 0) yield;
     const ch = at(cx, cy);
     if (!SOLID.includes(ch) || ch === 'x') continue;
     const oN = !solidC(cx, cy - 1) && at(cx, cy - 1) !== ':', oS = !solidC(cx, cy + 1), oW = !solidC(cx - 1, cy), oE = !solidC(cx + 1, cy);

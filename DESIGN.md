@@ -417,6 +417,60 @@ Run everything with `sh tests/run-all.sh`.
   - **The plan:** standardise on the fine grid, since the hero is already there. Redraw the coarse-grid art at that density, and rebuild the backdrop as parallax layers drawn on the fine grid.
 - **When:** the art milestones (M3 finish, M10, M13). This rule applies to every new asset from now on.
 
+### M3b. Terrain rebuild: crafted landscape, no portals (Dec 16, overnight)
+The user's verdict on the room-box layouts: the art looks good, but the layout is "incredibly unnatural and not fun at all". They felt the same about all four of: just walking right, flat fights, nothing to find, too samey.
+
+**Two rules from the user, which every change is checked against:**
+1. "Every seed must look like a level that was meticulously crafted with purpose."
+2. "I don't want portals that lead to new areas, I want the whole thing to feel like a proper environment."
+
+**What changed.**
+- **Open-air biomes (Yard, Bridge, Rampart) are built from set pieces, not rooms.**
+  - A set piece is a hand-authored, multi-screen chunk of landscape, drawn with a small terrain kit in `tools/pieces.py`: ground profiles, slopes, crags, arches, masonry, back walls.
+  - Its left and right edges are open sky above a floor, so pieces join floor to floor. There are no boxes, ceilings or seam walls.
+  - Each piece has a written purpose (its comment says what it is for) and one or two authored variants, and most can be mirrored. A seed picks among designed versions, never noise.
+- **Rhythm is authored.** A level is a start, then 4–5 pieces in a fixed rhythm (fight, crossing, fight, rest, crossing…), then the join. A piece never repeats within a level, and no two of the same kind come in a row. Of a piece's two faces, the one that keeps the land near its starting height is preferred, so the landscape rolls instead of drifting off.
+- **The pieces (each biome has 4 fights, 4 crossings and 1–2 rests):**
+
+  | Biome | Fights | Crossings | Rests |
+  |---|---|---|---|
+  | Yard | the bowl under the crag, the moat causeway, the roofless chapel, the graveyard and its crypt | the terraces with the cave under them, the ruined watchtower, the aqueduct (low road or high road), the cliff and its cave | the camp under the overhang |
+  | Bridge | the open span, the great pylon, the fallen span, the guard post | the gantry scaffold, the lower walk, the rope walk between tower stumps | the toll house, the statue niche |
+  | Rampart | the wall-walk between towers, the bastion, the inner court | the breach, the stairs, the crane | the watch room, the wall chapel |
+
+- **No portals: the biomes are one place.** Each join is one authored piece that ends one biome and begins the next:
+
+  | From | To | Join |
+  |---|---|---|
+  | Yard | Bridge | the gatehouse |
+  | Bridge | Well | the well-house: you drop down its well |
+  | Well | Shaft | the cistern climb |
+  | Shaft | Rampart | the tower stair |
+  | Rampart | Hall | the hall gate passage |
+
+  - The same piece sits in both levels. You cross at its swap point Z, deep inside it, where everything in view is the same shape in both levels. The world swaps there with the hero carried over: position, speed, facing and camera, with no snap, fade or teleport.
+  - The old biome's backdrop and terrain are held as a feathered frame and melt into the new biome's art over about a second.
+  - A portcullis or grate closes behind you (`backGate`, slams once you are past).
+  - The next biome is generated when the run starts, and its art is built a few milliseconds per frame while you play the current one (`Scene.prebuild` / `tick`, `drawTerrainSteps` yields between rows), so crossing does not stall.
+  - The purple exit arch is no longer drawn where a join exists. The well, shaft and hall still use room templates inside, but they start and end in joins.
+- **The chasm (Bridge).** Bridge pieces are open all the way down.
+  - Falling in costs a heart and returns you to the last firm ground you stood on (`World.checkVoid`).
+  - An enemy flung in is gone.
+  - The validator treats the open bottom as the void, not as a leak.
+- **New cells:**
+  - `M`: built masonry (gatehouses, towers, houses), drawn as dressed stone in every biome.
+  - `,` and `;`: enclosed air with a masonry or rock back wall (tunnels, tower insides, caves, background architecture such as aqueduct piers and chapel walls), so sky never shows through rock.
+  - `Z`: a join's swap point.
+  - A marker keeps the back wall behind it.
+
+**How the bar is enforced.**
+- **The generator rejects:** levels the full validator fails (reachability, soft-locks, rewards, enemy slots, leaks), and rings that hang from nothing.
+- **`tests/piece-lint.mjs`:** every piece, both faces, assembled between its biome's start and exit and fully validated.
+- **`tests/join-seam.mjs`:** around every swap point, the visible window (±27 x ±15 cells) must match cell for cell in both levels.
+- **`tests/e2e-joins.mjs`:** a real browser runs Yard → Hall across all five joins, each one carrying the hero on with no cut.
+- **By eye:** whole-level renders and in-game screenshots of every piece, which is how the floating crags, the shrine on the camp's roof and the dirt gatehouse floor were caught and fixed.
+- **Still to judge with a human playtest:** whether every seed reads as crafted. The well, shaft and hall interiors are still room templates, and they are next in line for the same treatment.
+
 ### 1.0 requirements (current view)
 1. M3 complete (above).
 2. M4 world evolution (damage, light and hazard intensity rising with depth; contextual events).
@@ -431,7 +485,8 @@ Run everything with `sh tests/run-all.sh`.
 
 ### NEXT ACTIONABLE TASK
 On branch `tuesday`:
-1. Generate art for the other five biomes, one at a time: the six prompts, the pipeline, then a check in the game.
+0. Get a human playtest of the rebuilt terrain and joins. Then give the well, shaft and hall interiors the set-piece treatment: cistern halls, a true vertical shaft, and the keep's halls.
+1. Generate art for the other biomes, one at a time: the six prompts, the pipeline, then a check in the game.
 2. Start M4, world evolution:
    - Damage and light rising with depth inside each biome.
    - Contextual events: collapsing paths, ambush patrols, optional elites, treasure chambers, hidden chain routes.

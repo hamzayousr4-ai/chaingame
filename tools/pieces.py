@@ -50,6 +50,19 @@ class P:
     def back(s, x0, y0, x1, y1): return s.rect(x0, y0, x1, y1, ',')
     def cave(s, x0, y0, x1, y1): return s.rect(x0, y0, x1, y1, ';')
     def plat(s, x0, x1, row, c='-'): return s.rect(x0, row, x1, row, c)
+    def crag(s, x0, x1, top, base, lean=0):
+        # a rock outcrop: narrow at the top, widening toward its foot, leaning a little
+        for y in range(top, base):
+            d = base - 1 - y
+            k = min((x1 - x0) // 2 - 1, d // 3)
+            s.rect(x0 + max(0, k - lean), y, x1 - max(0, k + lean) + (lean if k + lean < 0 else 0), y)
+        return s
+    def arch(s, x0, x1, ytop, yfloor, c=';'):
+        # an opening with a rounded top: two stepped rows, then straight sides
+        for y in range(ytop, yfloor):
+            k = 2 if y == ytop else 1 if y == ytop + 1 else 0
+            s.rect(x0 + k, y, x1 - k, y, c)
+        return s
     def at(s, x, y, c): s.g[y][x] = c; return s
     def top(s, x):
         for y in range(s.H):
@@ -126,9 +139,9 @@ def yard_bowl(v):
     p.air(tr, 24, tr + 3, 24)
     for x in range(tr, tr + 4): p.at(x, 24, '^')             # trench of stakes
     # the crag: a rock tower with a tunnel through its foot and a lip over the bowl
-    p.rect(52, 5, 59, 18)
-    p.back(52, 16, 59, 18)                                   # the tunnel
-    p.rect(43, 5, 51, 6)                                     # the lip
+    p.crag(49, 62, 4, 19)
+    p.arch(49, 62, 14, 19)                                   # a tunnel worn through its foot
+    p.rect(44, 5, 54, 6).rect(42, 5, 43, 5).rect(47, 7, 52, 7)  # the lip, thinning out over the bowl
     p.plat(47, 51, 11)                                       # ledge on the crag face
     p.at(49, 10, '$')
     p.at(44, 10, 'o')                                        # ring under the lip
@@ -215,15 +228,107 @@ def yard_camp(v):
     p = P(f'yard_camp{v}', W, 30, 'rest', YARD)
     p.seg(0, W - 1, 20)
     p.apply()
-    p.rect(30, 7, 37, 19)                                    # the crag
-    p.back(30, 17, 37, 19)                                   # a tunnel through its foot
-    p.rect(14, 7, 29, 9)                                     # its overhang
-    p.on(22, 'S').on(18, 'n').on(26, '?')
+    p.crag(28, 40, 6, 20)                                    # the crag
+    p.arch(28, 40, 15, 20)                                   # a tunnel worn through its foot
+    p.rect(16, 7, 31, 8).rect(13, 7, 15, 7).rect(20, 9, 30, 9)  # its overhang, thinning out
+    p.at(22, 19, 'S').at(18, 19, 'n').at(26, 19, '?')          # in the hollow, under the overhang
     p.at(20, 10, 'h').at(26, 10, 'h')
-    p.at(33, 6, '$')
+    p.at(34, 5, '$')
     p.on(8, 'r').on(42, 'r')
     return p
 
+
+def yard_chapel(v):
+    # The roofless chapel of the outer ward. Fight in the nave between broken
+    # pillars; climb a pillar to the fallen roof beam for the relic left there;
+    # the altar dais at the far end carries the lore.
+    W = 72
+    p = P(f'yard_chapel{v}', W, 34, 'combat', YARD)
+    p.seg(0, W - 1, 24).apply()
+    # walls with arched doorways, the west end standing higher
+    p.rect(14, 6, 16, 23, 'M').rect(55, 9, 57, 23, 'M')
+    p.arch(14, 16, 18, 24, '.').arch(55, 57, 18, 24, '.')
+    p.rect(13, 4, 17, 5, 'M')
+    # the back wall of the nave, behind you, with tall windows
+    p.back(17, 10, 54, 23)
+    for x in (22, 34, 46): p.arch(x, x + 3, 12, 18, '.')
+    # broken pillars and the fallen beam
+    p.rect(26, 19, 27, 23, 'M').rect(41, 17, 42, 23, 'M')
+    p.plat(17, 24, 13, '=')
+    p.at(19, 12, '$')
+    # the altar dais
+    p.rect(47, 22, 53, 23, 'M')
+    p.at(50, 21, 'T').at(48, 21, 'n').at(52, 21, '?')
+    p.on(31, 'e').on(36, 'E' if v == 0 else 'e').on(45, 'e')
+    p.at(34, 9, 'a')
+    # headstones outside
+    for x in (62, 66) if v == 0 else (61, 67): p.rect(x, 22, x, 23, 'M')
+    p.on(6, 'r')
+    return p
+
+def yard_aqueduct(v):
+    # A broken aqueduct crosses the ward. Walk the low road under its arches
+    # through the fight, or climb the rubble onto the channel and run the high
+    # road: past the gap where a span fell, to a relic at its far end.
+    W = 82
+    p = P(f'yard_aqueduct{v}', W, 38, 'traverse', YARD)
+    p.seg(0, 5, 26).slope(6, 27, 9, 30).seg(10, 71, 30).slope(72, 29, 75, 26).seg(76, W - 1, 26)
+    p.apply()
+    for x0 in (12, 28, 44, 60):
+        p.back(x0, 16, x0 + 3, 29)                                # the piers stand behind you
+        p.back(x0 - 1, 16, x0 + 4, 16)
+    p.rect(15, 14, 66, 15, 'M')                                   # the channel
+    gap = (36, 41) if v == 0 else (50, 55)
+    p.air(gap[0], 14, gap[1], 15)
+    # rubble heaped against the first pier: the way up
+    p.rect(6, 26, 17, 29).rect(9, 22, 15, 25).rect(12, 18, 13, 21)
+    p.at(65, 13, '$')
+    p.at(44, 6, 'a')
+    p.at(34, 29, 'e').on(50, 'e')                                 # one on the low road, one on the high
+    for x in range(20, 27): p.at(x, 29, '~')
+    p.on(78, 'r')
+    return p
+
+def yard_graves(v):
+    # The old graveyard on its mound: headstones to fling them against, and the
+    # mausoleum on the crest. Its cracked floor drops into the crypt below.
+    W = 66
+    p = P(f'yard_graves{v}', W, 36, 'combat', YARD)
+    p.seg(0, 9, 26).slope(10, 25, 15, 21).seg(16, 47, 21).slope(48, 22, 51, 25).seg(52, W - 1, 25)
+    p.apply()
+    for x in (5, 19, 25, 57) if v == 0 else (6, 21, 28, 59):
+        p.rect(x, p.top(x) - 2, x, p.top(x) - 1, 'M')
+    # the mausoleum
+    p.rect(31, 11, 45, 20, 'M').rect(30, 10, 46, 11, 'M')
+    p.back(33, 15, 43, 20)
+    p.arch(31, 32, 16, 21, ',').arch(44, 45, 16, 21, ',')
+    for x in (37, 38):
+        for y in (21, 22): p.at(x, y, 'x')
+    p.cave(32, 23, 44, 26)                                        # the crypt
+    p.at(34, 26, '$').at(42, 26, '?')
+    p.at(35, 15, 'L')
+    p.on(12, 'e').on(27, 'E').on(55, 'e')
+    p.at(38, 6, 'a')
+    return p
+
+def yard_cliff(v):
+    # A cliff up to the inner ward. Ledges up its face to a shelf, a cave in the
+    # rock behind the shelf, and a last climb to the top where the statue looks
+    # back over the way you came.
+    W = 60
+    p = P(f'yard_cliff{v}', W, 42, 'traverse', YARD)
+    p.seg(0, 13, 34).seg(14, 25, 24).seg(26, W - 1, 13)
+    p.apply()
+    p.plat(9, 13, 30)
+    p.plat(21, 25, 20).plat(16, 19, 17)
+    p.rect(20, 12, 25, 12)                                        # the lip of the upper cliff
+    p.at(22, 15, 'o')
+    p.arch(26, 29, 20, 24).cave(30, 19, 40, 23)                   # the cave behind the shelf
+    p.at(37, 23, '$').at(33, 23, '?')
+    p.on(50, 'T').on(45, 'r')
+    p.at(36, 6, 'a')
+    p.on(48, 'e')
+    return p
 
 BRIDGE = ['bridge']
 D = 20          # the bridge deck's walking surface (top row of the deck)
@@ -291,7 +396,7 @@ def bridge_house(v):
     p.back(15, 11, 30, D - 1)
     p.back(14, D - 4, 14, D - 1).back(31, D - 4, 31, D - 1)
     p.rect(13, 7, 32, 8, 'M')                                   # eaves
-    p.on(22, 'S').on(18, 'n').on(27, '?')
+    p.at(22, D - 1, 'S').at(18, D - 1, 'n').at(27, D - 1, '?')   # inside the house
     p.at(20, 11, 'L').at(25, 11, 'b')
     return p
 
@@ -323,6 +428,69 @@ def bridge_pylon(v):
     p.on(29, 'E').on(14, 'e').on(44, 'e')
     p.at(30, 9, 'a')
     p.on(3, 'r').on(57, 'r')
+    return p
+
+def bridge_fallen(v):
+    # A whole span has dropped at one end and lies tilted into the chasm. Fight
+    # down the slope and up the other side, with nothing at the edges but air.
+    W = 72
+    p = bridge_base(f'bridge_fallen{v}', W, 'combat', [(0, 15), (56, W - 1)], [(10, 15), (56, 61)])
+    drop = 9 if v == 0 else 7
+    for x in range(16, 32):
+        t = D + round((x - 16) * drop / 15); p.rect(x, t, x, t + 2)
+    for x in range(32, 40): p.rect(x, D + drop, x, D + drop + 2)
+    for x in range(40, 56):
+        t = D + drop - round((x - 40) * drop / 15); p.rect(x, t, x, t + 2)
+    p.rect(33, D + drop + 3, 38, p.H - 1)                       # the pier it came to rest on
+    p.on(22, 'e').on(36, 'E' if v == 0 else 'e').on(50, 'e')
+    p.at(36, 12, 'a')
+    p.on(4, 'r').on(66, 'r')
+    return p
+
+def bridge_guard(v):
+    # The guard post straddles the deck: fight around it, pass through its gate,
+    # and climb from the passage through the hatch to the guard room above,
+    # where the last guard left something behind.
+    W = 66
+    p = bridge_base(f'bridge_guard{v}', W, 'combat', [(0, W - 1)], [(8, 13), (26, 39), (52, 57)])
+    p.rect(26, 2, 39, D - 1, 'M')
+    for x in range(26, 40, 2): p.at(x, 1, 'M')
+    p.back(26, 12, 39, 19)                                      # the gate passage
+    p.plat(30, 33, 15)
+    p.back(32, 9, 35, 11)                                       # hatch up
+    p.back(28, 4, 37, 8)                                        # the guard room
+    p.at(29, 8, '$')
+    p.at(32, 4, 'L')
+    if v == 0: p.air(45, D, 48, D + 2)
+    else: p.air(17, D, 20, D + 2)
+    p.on(18 if v == 0 else 46, 'e').on(52 if v == 0 else 54, 'e').on(55 if v == 0 else 14, 'e')
+    p.at(46, 10, 'a')
+    return p
+
+def bridge_highway(v):
+    # A tower fell across the bridge. Climb its stump, cross the rope walk slung
+    # to the next stump over the drop, and come down onto the deck beyond.
+    W = 70
+    p = bridge_base(f'bridge_highway{v}', W, 'traverse', [(0, 19), (52, W - 1)], [(20, 31), (44, 51)])
+    p.rect(20, 15, 31, D - 1, 'M').rect(44, 15, 51, D - 1, 'M')
+    p.rect(16, 18, 19, 19).rect(52, 18, 55, 19)                 # rubble steps up
+    gap = (37, 39) if v == 0 else (35, 38)
+    p.plat(32, 43, 15, '=')
+    p.air(gap[0], 15, gap[1], 15)
+    p.at(25, 14, '?').at(48, 14, 'r')
+    p.at(38, 8, 'a')
+    p.on(58, 'e')
+    return p
+
+def bridge_niche(v):
+    # A bastion on the bridge's parapet holds a statue of a Keeper and a shrine.
+    W = 46
+    p = bridge_base(f'bridge_niche{v}', W, 'rest', [(0, W - 1)], [(8, 13), (30, 37)])
+    p.rect(18, D - 2, 28, D - 1, 'M')                            # the bastion step
+    p.back(17, 6, 29, D - 3)                                    # the niche behind
+    p.arch(17, 29, 6, D - 2, ',')
+    p.rect(16, 4, 30, 5, 'M')
+    p.at(23, D - 3, 'T').at(20, D - 3, 'S').at(27, D - 3, 'n').on(10, '?')
     return p
 
 RAMP = ['rampart']
@@ -390,7 +558,7 @@ def ramp_bastion(v):
     p.rect(26, 17, 37, 19)
     for x in list(range(9, 13)) + list(range(51, 55)): p.at(x, 19, '^')
     if v == 1: tower(p, 41, 48, 6, 20)
-    p.on(31, 'E').on(18, 'e').on(45, 'e')
+    p.on(31, 'E').on(18, 'e').on(45 if v == 0 else 53, 'e')
     p.at(31, 9, 'a')
     p.on(4, 'r')
     return p
@@ -404,8 +572,57 @@ def ramp_watch(v):
     p.back(11, 8, 30, 19)
     p.back(10, 16, 10, 19).back(31, 16, 31, 19)
     for x in range(10, 32, 2): p.at(x, 3, 'M')
-    p.on(20, 'S').on(15, 'n').on(26, '?')
+    p.at(20, 19, 'S').at(15, 19, 'n').at(26, 19, '?')          # inside the watch room
     p.at(18, 8, 'L').at(24, 8, 'b')
+    return p
+
+def ramp_court(v):
+    # The wall-walk ends at a drop into the inner court. Fight among the barrels
+    # below the keep's wall, and take the stair up the far side.
+    W = 74
+    p = P(f'ramp_court{v}', W, 40, 'combat', RAMP)
+    p.seg(0, 13, 18).seg(14, 57, 30).seg(58, 61, 27).seg(62, 65, 24).seg(66, W - 1, 21)
+    p.apply()
+    p.back(14, 12, 57, 29)                                      # the keep's wall behind the court
+    for x in (22, 36, 50): p.arch(x, x + 2, 16, 21, '.')        # its windows
+    p.rect(30, 28, 33, 29, 'M')                                 # the well head
+    for x in ((24, 42) if v == 0 else (20, 45)): p.at(x, 29, 'c')
+    p.on(27, 'e').on(38, 'E').on(52, 'e')
+    p.at(36, 18, 'a')
+    p.on(6, 'r')
+    return p
+
+def ramp_crane(v):
+    # Two towers and the old hoist between them. The walk between has fallen
+    # into the wall's gallery: drop in (the gallery keeps a relic), climb out
+    # the far side, or swing the hoist rings straight across.
+    W = 68
+    p = P(f'ramp_crane{v}', W, 36, 'traverse', RAMP)
+    p.seg(0, W - 1, 20).apply()
+    tower(p, 10, 17, 6, 20)
+    tower(p, 48, 55, 6, 20)
+    p.rect(18, 6, 47, 6, '=')                                   # the hoist beam
+    p.air(24, 20, 39, 20).back(22, 21, 41, 27)                  # the breach and the gallery
+    p.rect(38, 25, 41, 27)                                      # rubble to climb out
+    for x in (28, 34): p.at(x, 12, 'o')
+    p.at(25, 27, '$').at(31, 27, '?')
+    p.at(30, 7, 'h')
+    p.at(32, 11, 'a')
+    p.on(58, 'e')
+    return p
+
+def ramp_chapel(v):
+    # The wall chapel: a shrine under a Keeper's statue, the names of the dead.
+    W = 44
+    p = P(f'ramp_chapel{v}', W, 34, 'rest', RAMP)
+    p.seg(0, W - 1, 20).apply()
+    p.rect(9, 3, 34, 20, 'M')
+    p.back(10, 8, 33, 19)
+    p.arch(9, 10, 15, 20, ',').arch(33, 34, 15, 20, ',')
+    p.rect(19, 18, 24, 19, 'M')                                  # the altar step
+    p.at(21, 17, 'T').at(14, 19, 'S').at(30, 19, 'n').at(17, 19, '?')
+    p.at(21, 8, 'L').at(13, 8, 'b').at(30, 8, 'b')
+    for x in range(9, 35, 2): p.at(x, 2, 'M')
     return p
 
 # ===================== THE JOINS (no portals) =====================
@@ -517,16 +734,27 @@ emit(yard_terraces, [0, 1])
 emit(yard_moat, [0, 1])
 emit(yard_tower, [0, 1])
 emit(yard_camp, [0])
+emit(yard_chapel, [0, 1])
+emit(yard_aqueduct, [0, 1])
+emit(yard_graves, [0, 1])
+emit(yard_cliff, [0])
 emit(bridge_span, [0, 1])
 emit(bridge_scaffold, [0, 1])
 emit(bridge_house, [0], mirror=False)
 emit(bridge_lower, [0, 1])
 emit(bridge_pylon, [0])
+emit(bridge_fallen, [0, 1])
+emit(bridge_guard, [0, 1])
+emit(bridge_highway, [0, 1])
+emit(bridge_niche, [0], mirror=False)
 emit(ramp_walk, [0, 1])
 emit(ramp_breach, [0])
 emit(ramp_stairs, [0])
 emit(ramp_bastion, [0, 1])
 emit(ramp_watch, [0], mirror=False)
+emit(ramp_court, [0, 1], mirror=False)
+emit(ramp_crane, [0, 1])
+emit(ramp_chapel, [0], mirror=False)
 pieces += JOINS
 
 out = sys.argv[1] if len(sys.argv) > 1 else 'src/gen/pieces.js'

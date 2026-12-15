@@ -109,7 +109,14 @@ export class World {
   }
 
   startRun(levelId, seed) {
-    if ((levelId || this.levelId) === 'run') { this.run = new Run(seed || (this.run && levelId === undefined ? this.run.seed : null)); CURRENT_RUN = this.run; }
+    if ((levelId || this.levelId) === 'run') {
+      const want = seed || (this.run && levelId === undefined ? this.run.seed : null);
+      const old = this.run;
+      this.run = new Run(want);
+      if (old && old.seed === this.run.seed) this.run.levels = old.levels;      // same seed: same levels, no regeneration
+      this.run.prepareAll();
+      CURRENT_RUN = this.run;
+    }
     else this.run = null;
     this.reset(levelId || this.levelId);
     this.state = 'play';

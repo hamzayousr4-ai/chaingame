@@ -128,6 +128,12 @@ export class Renderer {
     // scene.drawBack leaves the transform at world scale with camera shake applied
     this.scene.drawBack(g, world, time, cam, RS);
     this.drawBlend(world);
+    // build the next biome ahead, a little each frame
+    if (world.run && world.state === 'play') {
+      const next = world.run.peek();
+      if (next && (!this.scene.job || this.scene.job.key !== next.id)) this.scene.prebuild(next);
+      this.scene.tick(4);
+    }
     if (world.critters) world.critters.draw(g, cam, time);
     this.drawRing(world);
     for (const c of world.crates) this.drawCrate(c, time);
