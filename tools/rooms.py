@@ -223,6 +223,88 @@ r.put(16, 10, 'o').put(32, 8, 'o').put(42, 10, 'o').put(24, 6, 'u')
 r.put(10, 22, 'e').put(36, 22, 'e').put(52, 19, 'E').put(30, 6, 'a').put(46, 7, 'a')
 r.put(57, 19, 'T').put(12, 4, 'b').put(30, 4, 'L').put(50, 4, 'b').put(40, 4, 'L')
 
+# ---------------- more rooms (Dec 15, second set) ----------------
+r = add(R('yard_hollow', 50, 20, ':', type='combat', biomes=['yard']))
+r.ground(16).door('L', 12).door('R', 12)
+r.fill(10, 15, 16, 15).fill(12, 14, 14, 14)
+r.fill(20, 16, 27, 17, '.')                                            # a sunken lane
+r.fill(34, 12, 46, 15)                                                 # a raised ruin
+r.fill(26, 2, 32, 3)
+r.put(29, 7, 'o').put(8, 15, 'e').put(23, 17, 'e').put(40, 11, 'E').put(18, 6, 'a').put(31, 15, 'r').put(44, 11, '?').put(3, 15, 'T')
+
+r = add(R('yard_court', 44, 22, ':', type='traverse', biomes=['yard']))
+r.ground(18).door('L', 14).door('R', 14)
+r.fill(19, 15, 24, 17)                                                 # the old well-head
+r.fill(30, 10, 38, 10, '-')
+r.put(34, 9, '$').put(21, 14, 'c').put(34, 17, 'e').put(8, 17, '?').put(40, 17, 'T').put(14, 17, 'r')
+
+r = add(R('bridge_collapse', 54, 24, ':', type='combat', biomes=['bridge']))
+r.door('L', 12).door('R', 8)
+r.fill(1, 16, 14, 23).fill(15, 22, 40, 23).fill(15, 21, 40, 21, '^').fill(41, 12, 52, 23)
+r.fill(18, 14, 22, 14, '-').fill(27, 12, 31, 12, '-')                  # what is left of the deck
+r.fill(21, 2, 27, 2, '=')
+r.put(24, 6, 'o').put(6, 15, 'e').put(46, 11, 'e').put(20, 13, 'e').put(34, 7, 'a').put(10, 15, 'r')
+
+r = add(R('bridge_pylons', 50, 26, ':', type='traverse', biomes=['bridge']))
+r.door('L', 8).door('R', 8)
+r.fill(1, 12, 6, 25).fill(12, 13, 15, 25).fill(22, 12, 25, 25).fill(32, 14, 35, 25).fill(41, 12, 48, 25)
+r.fill(7, 24, 11, 24, '^').fill(16, 24, 21, 24, '^').fill(26, 24, 31, 24, '^').fill(36, 24, 40, 24, '^')
+r.fill(15, 2, 21, 2, '=').fill(25, 3, 31, 3, '=')
+r.put(18, 6, 'o').put(28, 7, 'u').put(24, 11, 'e').put(42, 11, 'e').put(38, 6, 'a').put(3, 11, 'r')
+
+r = add(R('well_sluice', 46, 24, '#', type='combat', biomes=['well']))
+r.ground(17).door('L', 13).door('R', 13)
+r.fill(1, 1, 44, 2)
+r.fill(14, 17, 31, 19, '.').fill(14, 19, 19, 19, '~').fill(26, 19, 31, 19, '~')
+r.fill(22, 3, 25, 11)                                                  # the sluice gate, hung from the vault
+r.fill(4, 12, 10, 12, '-').fill(36, 12, 42, 12, '-')
+r.put(16, 7, 'o').put(7, 11, 'e').put(39, 16, 'e').put(22, 19, 'E').put(32, 6, 'a').put(3, 6, 'p').put(42, 5, 'p').put(28, 3, 'L')
+
+r = add(R('well_climb', 40, 30, '#', type='traverse', biomes=['well']))
+r.ground(24).door('L', 20).door('R', 4)
+r.fill(1, 1, 38, 1)
+r.fill(10, 21, 16, 23).fill(19, 18, 24, 23).fill(25, 14, 29, 14, '-').fill(18, 10, 24, 10, '-').fill(30, 8, 38, 23)
+r.fill(3, 23, 8, 23, '~')
+r.put(13, 20, 'c').put(21, 17, 'e').put(6, 6, 'p').put(34, 5, 'L').put(22, 9, '?').put(33, 7, 'n')
+
+r = add(R('shaft_chains', 36, 34, '#', type='combat', biomes=['shaft'], flow='U'))
+r.door('D', 6).door('U', 26)
+for y, x0, x1 in [(29, 12, 20), (25, 22, 30), (21, 10, 18), (17, 20, 28), (13, 8, 16), (9, 18, 26), (5, 24, 31)]: r.fill(x0, y, x1, y, '=')
+r.put(32, 15, 'o').put(26, 24, 'e').put(14, 12, 'e').put(5, 8, 'a').put(31, 20, 'a').put(4, 1, 'h').put(14, 1, 'h').put(3, 26, 'p')
+
+r = add(R('shaft_lift', 34, 30, '#', type='traverse', biomes=['shaft'], flow='U'))
+r.door('D', 14).door('U', 4)
+for y, x0, x1 in [(25, 18, 27), (21, 6, 15), (17, 18, 27), (13, 6, 15), (9, 17, 25), (5, 2, 9)]: r.fill(x0, y, x1, y, '=')
+r.put(28, 10, 'o').put(20, 24, 'c').put(24, 16, 'e').put(10, 12, '?').put(30, 3, 'L').put(30, 20, 'p')
+
+r = add(R('rampart_gate', 52, 22, ':', type='combat', biomes=['rampart']))
+r.ground(16).door('L', 12).door('R', 12)
+for k in range(1, 5): r.fill(6 + 2 * k, 16 - k, 15, 15)                # steps up to the gate walk
+r.fill(16, 8, 35, 8).fill(20, 7, 21, 7).fill(28, 7, 29, 7)             # the broken walkway with two merlons
+r.fill(22, 1, 27, 1)
+r.put(25, 4, 'o').put(7, 15, 'e').put(24, 15, 'e').put(32, 7, 'e').put(42, 5, 'a').put(44, 15, 'E').put(40, 15, 'r')
+
+r = add(R('rampart_breach', 48, 24, ':', type='traverse', biomes=['rampart']))
+r.door('L', 8).door('R', 14)
+r.fill(1, 12, 18, 23).fill(19, 14, 21, 23).fill(22, 16, 24, 23).fill(25, 18, 46, 23)
+r.fill(4, 11, 5, 11).fill(10, 11, 11, 11)
+r.fill(31, 3, 37, 3, '=')
+r.put(34, 8, 'o').put(30, 17, 'e').put(40, 17, 'e').put(12, 5, 'a').put(23, 15, 'r').put(15, 11, '?')
+
+r = add(R('hall_library', 52, 24, '#', type='combat', biomes=['hall']))
+r.ground(19).door('L', 15).door('R', 15)
+r.fill(1, 1, 50, 2)
+r.fill(10, 15, 13, 18).fill(38, 15, 41, 18)                            # bookcases
+r.fill(16, 10, 24, 10, '-').fill(28, 10, 36, 10, '-')                  # reading balconies
+r.put(26, 6, 'o').put(6, 18, 'e').put(25, 18, 'e').put(20, 9, 'e').put(45, 6, 'a').put(30, 18, 'E')
+r.put(11, 14, 'n').put(40, 14, 'n').put(25, 3, 'b').put(33, 3, 'L').put(18, 3, 'L')
+
+r = add(R('hall_ossuary', 46, 24, '#', type='traverse', biomes=['hall']))
+r.ground(19).door('L', 15).door('R', 11)
+r.fill(1, 1, 44, 1)
+r.fill(16, 17, 23, 18).fill(24, 15, 44, 18)
+r.put(20, 8, 'o').put(28, 14, 'e').put(10, 18, 'e').put(14, 7, 'a').put(8, 18, '?').put(36, 14, 'T').put(30, 14, 'n').put(19, 16, 'n').put(40, 3, 'L')
+
 # ---------------- branches: treasure, elite (dead ends) ----------------
 # Vaults above are reached by a perch under the opening in the room below;
 # pits below always keep a ledge under their opening so you can climb back out.

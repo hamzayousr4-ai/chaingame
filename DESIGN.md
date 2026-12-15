@@ -345,23 +345,35 @@ Run everything with `sh tests/run-all.sh`.
 - Pools are thin in places. The Hall and Well repeat a room (as its mirror) when long. About 6–8 more templates per biome would remove repeats.
 - Death respawns at the biome's start shrine. Permadeath vs. shrines is a decision for the scoring milestone (M8).
 
-### M3. Terrain, environments (IN PROGRESS)
+### M3. Terrain, environments (MOSTLY DONE)
 **Done:**
-- Terrain shape comes from the templates: mounds, stairs, broken walls, chasms with piers, arches, cisterns, wall-walks with merlons, pews, an altar and a throne dais.
-- Indoor biomes (Well, Shaft, Hall) have a back wall, so they read as interiors.
-- Timber scaffolding is drawn as wood.
-- Each biome has its own light grade.
-- New decor: candles (with glow), water with a moving glint, pipes, rubble.
-- The exit is an archway with the next biome's light beyond it.
+- **Terrain shape comes from 41 hand-made templates** (77 with mirrors; 12 added in the second set). Features include:
+  - mounds, a sunken lane, a raised ruin, a courtyard well-head
+  - chasms with piers, a collapsed deck, pylons and arches
+  - cisterns, a sluice under a hanging stone gate, wet stairs
+  - zigzag scaffolds, a lift shaft
+  - wall-walks with merlons, a gatehouse walkway, a breach with a rubble slope
+  - pews, an altar, sarcophagi, a library with climbable bookcases and balconies, an ossuary, the throne dais
+- **Layered backgrounds, Dead Cells-style** (`src/render/layers.js`), built and drawn on the fine pixel grid and scrolling in whole pixels:
+  - **Outdoors:** a sky with moon, stars and cloud streaks (0.04), a distant castle skyline (0.12), an aqueduct and towers in fog (0.3), near ruins and dead trees (0.55).
+  - **Indoors:** darkness, a deep colonnade with high windows and dithered light shafts (0.35), a near back wall with tall openings onto it (0.8).
+  - **Foreground silhouettes** (1.3), kept to the top and bottom edges: grass, vines and rubble outdoors; ropes and beams in the Shaft; pipes and drips in the Well; chains and candelabra in the Hall.
+  - A detail pass (`texturize`) gives every background structure brick courses, joints, a moonlit edge, shadowed faces and specks, scaled down with distance.
+  - Classic keep keeps its painted backdrop.
+- **Per-biome stone materials** (a full palette swap, not a wash): Yard moonlit violet, Bridge cold blue-grey, Well wet green-black with moss, Shaft dusty brown, Rampart pale weathered violet, Hall old red-brown brick. Timber scaffolding is drawn as wood.
+- **A living world** (`src/game/critters.js`, fine grid):
+  - Bats roost under ceilings and burst away when you come close or something lands hard.
+  - Rats in the interiors scurry about and bolt into cracks.
+  - Hard landings and heavy slams shake dust from the ceiling.
+  - Hanging chains and lanterns swing when you brush past them.
+  - Candles flicker with a glow; water has a moving glint.
+- **Found words:** `?` spots become an earlier Keeper's remains or a carved tablet. Standing by one shows a short line, warmer than control hints and wrapped onto two lines when long. The lines are deliberately spare (`LORE` in `generate.js`) so they never contradict the story.
+- **The exit** is an archway with pale light beyond it.
 
-**Not done yet:**
-- foreground silhouette layer
-- organic edges (stalactites, roots) on generated stone
-- per-biome stone materials (bricks look the same everywhere under the grade)
-- living details (bats, rats, dust on landings, swaying banners)
-- lore text for the `?` markers (they are placed, not yet shown)
-- camera reveals
-- more templates
+**Still to do in M3:**
+- Organic edges (stalactites, roots) on generated stone.
+- Camera reveals on entering big rooms.
+- Redrawing the older coarse-grid art at the fine density (see the art rule below).
 
 ### Art rule (from the user, Dec 15): one pixel size, one level of detail, Dead Cells-style layered backgrounds
 - **Every pixel on screen is the same size:** characters, enemies, chain, stone, props, decor, particles, UI art and every background layer. Nothing is scaled up, and no mix of coarse and fine pixels is allowed.
@@ -391,12 +403,12 @@ Run everything with `sh tests/run-all.sh`.
 10. A human playtest of generated runs.
 
 ### NEXT ACTIONABLE TASK
-Finish M3 on branch `tuesday`:
-1. A foreground silhouette layer and organic edge trims on generated stone.
-2. Per-biome stone (wet green-black stone in the Well, red-brown brick in the Hall).
-3. Bats, rats and dust.
-4. Show lore at `?` markers.
-5. Add about 6 templates per biome (run `python3 tools/rooms.py src/gen/rooms.js`, then `node tests/room-lint.mjs`).
+On branch `tuesday`:
+1. Finish M3: organic edges on generated stone, and camera reveals.
+2. Start M4, world evolution:
+   - Damage and light rising with depth inside each biome.
+   - Contextual events: collapsing paths, ambush patrols, optional elites, treasure chambers, hidden chain routes.
+   - The validator must re-check any level an event changes.
 
 Merge `tuesday` into main once a human has played a generated run.
 
