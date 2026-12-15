@@ -2,12 +2,23 @@
 // Loaded in the background at startup; a level built before its art arrives is
 // rebuilt once it does.
 export const ART_BIOMES = ['yard', 'bridge'];
+import { ART_DATA } from './art-data.js';
 const BASE = 'art/generated/';
+// baked copies first (tools/bake_art.py), the files themselves as a fallback
+const getJSON = (path) => (ART_DATA[path] ? Promise.resolve(ART_DATA[path]) : fetch(path).then((r) => r.json()));
 export const ART = {};
 const waiting = new Set();
 
+// Images come in as blobs, so they count as same-origin wherever the game is
+// hosted: a plain <img> from another origin (an artifact's file host) taints any
+// canvas it is drawn to, and the terrain reads pixels back from its texture.
 function loadImg(src) {
-  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  if (ART_DATA[src]) return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = ART_DATA[src]; });
+  const viaImg = (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
+  if (typeof fetch === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) return viaImg(src);
+  return fetch(src).then((r) => { if (!r.ok) throw new Error(src + ' ' + r.status); return r.blob(); })
+    .then((b) => viaImg(URL.createObjectURL(b)))
+    .catch(() => viaImg(src));
 }
 
 // pixels of an image, for per-pixel terrain sampling
@@ -22,7 +33,7 @@ export function pixels(img) {
 export function loadBiomeArt(biome) {
   if (ART[biome] || !ART_BIOMES.includes(biome) || typeof Image === 'undefined') return Promise.resolve(ART[biome] || null);
   const dir = BASE + biome + '/';
-  return fetch(dir + 'manifest.json').then((r) => r.json()).then(async (man) => {
+  return getJSON(dir + 'manifest.json').then(async (man) => {
     const names = new Set(['far.png', 'mid.png', 'near.png', 'ground.png']);
     if (man.sky && man.sky.overlay) names.add(man.sky.overlay);
     for (const list of Object.values(man.edges || {})) for (const e of list) names.add(e.img);
@@ -42,7 +53,7 @@ export const PROPS = { ready: false, img: {}, man: null };
 export function loadProps() {
   if (PROPS.ready || PROPS.loading || typeof Image === 'undefined') return;
   PROPS.loading = true;
-  fetch(BASE + 'props/manifest.json').then((r) => r.json()).then(async (man) => {
+  getJSON(BASE + 'props/manifest.json').then(async (man) => {
     await Promise.all(Object.keys(man).map((n) => loadImg(BASE + 'props/' + n + '.png').then((i) => { PROPS.img[n] = i; })));
     PROPS.man = man; PROPS.ready = true;
     for (const cb of waiting) cb('*props');

@@ -39,6 +39,24 @@ r.fill(1, 1, 34, 2).fill(12, 3, 13, 7).fill(24, 3, 25, 7)            # vaulted c
 r.fill(26, 15, 30, 15)
 r.put(3, 15, 'P').put(7, 15, 'S').put(16, 15, 'n').put(10, 3, 'L').put(20, 3, 'b').put(30, 5, 'w')
 
+r = add(R('start_out_ledge', 44, 18, ':', type='start', biomes=['yard', 'bridge', 'rampart']))
+r.ground(16).door('R', 12)
+r.fill(1, 13, 10, 15)                                                 # you wake on a raised ledge and drop in
+r.fill(18, 10, 25, 10, '-')
+r.put(3, 12, 'P').put(7, 12, 'S').put(30, 15, 'T').put(36, 15, 'r').put(21, 9, '?')
+
+r = add(R('start_out_ruin', 38, 18, ':', type='start', biomes=['yard', 'bridge', 'rampart']))
+r.ground(16).door('R', 12)
+r.fill(18, 13, 23, 15)                                                # a fallen block to climb over
+r.fill(8, 10, 13, 10, '-')
+r.put(2, 15, 'P').put(6, 15, 'S').put(20, 12, 'T').put(30, 15, 'r').put(10, 9, '?')
+
+r = add(R('start_in_dais', 34, 18, '#', type='start', biomes=['well', 'hall']))
+r.ground(16).door('R', 12)
+r.fill(1, 1, 32, 3).fill(17, 4, 18, 9)                                # low vault, one hanging pier
+r.fill(1, 14, 8, 15)                                                  # a dais by the wall
+r.put(3, 13, 'P').put(6, 13, 'S').put(14, 15, 'n').put(24, 4, 'L').put(11, 4, 'b')
+
 r = add(R('shaft_start', 36, 26, '#', type='start', biomes=['shaft'], flow='U'))
 r.ground(23).door('U', 16)
 r.fill(1, 1, 15, 1).fill(20, 1, 34, 1)
