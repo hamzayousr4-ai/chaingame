@@ -42,6 +42,8 @@ export class KeepDirector {
     this.won = false;
     // the open world's creatures, on patrol where they were placed
     this.spawnFoes();
+    // abilities lying in the world (until a creature carries them), unless already earned
+    for (const G of L.gifts || []) if (!world.abilities[G.id]) world.pickups.push({ kind: 'ability', id: G.id, x: G.x, y: G.y - 8, baseY: G.y - 8, landed: true, t: 0 });
     // areas whose first wave stands on patrol are populated now; ambushes arrive when you enter
     for (const e of this.enc) if (this.patrolWave(e)) this.spawnWave(e, 0);
     this.applyGates(true);

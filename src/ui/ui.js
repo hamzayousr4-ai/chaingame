@@ -52,7 +52,7 @@ export class UI {
         <div class="t-sub">climb the keep. take it back.</div>
         <div class="t-best"></div>
         <div class="t-cta">press any key or click to begin a run</div>
-        <div class="menu t-modes"><button data-a="explore">Explore (new world)</button><button data-a="classic">Classic keep</button><button data-a="endless" class="t-endless">Endless waves</button></div>
+        <div class="menu t-modes"><button data-a="explore">Explore (new world)</button><button data-a="resetworld">Reset progress</button><button data-a="classic">Classic keep</button><button data-a="endless" class="t-endless">Endless waves</button></div>
         <div class="t-hint">Esc / Start: controls</div>
       </div>
       <div class="pause screen hidden">
@@ -99,6 +99,11 @@ export class UI {
     if (a === 'endless') { if (this.endlessOpen) this.actions.start('arena'); }
     if (a === 'classic') this.actions.start('keep');
     if (a === 'explore') this.actions.start('forest');
+    if (a === 'resetworld') {
+      // forget the open world's saves: resting stones, abilities, beaten creatures
+      try { for (const k of Object.keys(localStorage)) if (k.startsWith('chaingame.world.') || k.startsWith('chaingame.beaten.') || k === 'chaingame.abilities') localStorage.removeItem(k); } catch (e) { /* ignore */ }
+      location.reload();
+    }
     if (a === 'restart') this.actions.restart();
     if (a === 'controls') this.controls.classList.toggle('hidden');
     if (a === 'sound') { setMuted(!isMuted()); this.pause.querySelector('[data-a="sound"]').textContent = `Sound: ${isMuted() ? 'off' : 'on'}`; }
