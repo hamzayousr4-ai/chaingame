@@ -77,7 +77,7 @@ export const HEADS = {
   mauler: {
     name: 'Iron Mauler', line: 'A spiked iron ball. Slow and heavy; crushes and sends enemies flying.',
     pros: ['Crushing hits', 'Huge knockback', 'Bigger slam'], cons: ['Slow throw', 'Weaker swings', "Can't hook enemies"],
-    cfg: { chainWeight: 2.2, launchSpeed: 0.66, retractSpeed: 0.62, throwCooldown: 1.5, swingForce: 0.85, sliceThreshold: 0.6 },
+    cfg: { chainWeight: 2.2, launchSpeed: 0.66, retractSpeed: 0.62, throwCooldown: 1.5, swingForce: 0.85, sliceThreshold: 0.6, reelSpeed: 0.35 },
     cut: 1.45, knock: 1.8, hooksEnemies: false, slam: 1.5,
     stats: { Damage: 5, Knockback: 5, Swing: 2, 'Throw speed': 1, Grip: 2, Slam: 5 },
   },

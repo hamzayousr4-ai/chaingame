@@ -62,14 +62,14 @@ export function paintHead(g, kind, ang, flip, time) {
       // the Iron Mauler, 1.5x: a near-black iron ball, long bone-white spikes, an iron
       // collar where the chain is riveted on; it turns as it goes
       g.rotate(ang);
-      for (let i = -15; i <= -9; i++) { P(i, -2, '#4a4652', 1, 4); P(i, -2, '#7a7684'); }   // collar
+      for (let i = -10; i <= -6; i++) { P(i, -2, '#4a4652', 1, 3); P(i, -2, '#7a7684'); }   // collar
       g.rotate(time * 5 * (flip || 1));
-      const R = 11;
-      for (let k = 0; k < 10; k++) {
-        const q = (k / 10) * Math.PI * 2, c = Math.cos(q), s2 = Math.sin(q);
-        for (let i = R - 1; i < R + 8; i++) {
-          const wdt = i < R + 3 ? 2 : 1;
-          P(Math.round(c * i - (wdt > 1 ? s2 : 0)), Math.round(s2 * i + (wdt > 1 ? c : 0)), i > R + 5 ? '#f4efe0' : '#c8c0aa');
+      const R = 7;
+      for (let k = 0; k < 8; k++) {
+        const q = (k / 8) * Math.PI * 2, c = Math.cos(q), s2 = Math.sin(q);
+        for (let i = R - 1; i < R + 5; i++) {
+          const wdt = i < R + 2 ? 2 : 1;
+          P(Math.round(c * i - (wdt > 1 ? s2 : 0)), Math.round(s2 * i + (wdt > 1 ? c : 0)), i > R + 3 ? '#f4efe0' : '#c8c0aa');
           if (wdt > 1) P(Math.round(c * i), Math.round(s2 * i), '#8e8670');
         }
       }
@@ -78,8 +78,8 @@ export function paintHead(g, kind, ang, flip, time) {
         const lit = (-px - py) / (R * 1.4);
         P(px, py, d > (R - 1) * (R - 1) ? '#08070a' : lit > 0.5 ? '#5e5a66' : lit > 0.1 ? '#3a3742' : lit > -0.4 ? '#24222a' : '#141218');
       }
-      P(-5, -6, '#c8c4d0', 3, 1); P(-6, -5, '#9894a2', 2, 1); P(-4, -7, '#e8e4ee');   // a glint
-      for (const [rx, ry] of [[4, 3], [-2, 6], [6, -3]]) P(rx, ry, '#4e4a56');          // rivets
+      P(-3, -4, '#c8c4d0', 2, 1); P(-4, -3, '#9894a2'); P(-2, -5, '#e8e4ee');   // a glint
+      for (const [rx, ry] of [[3, 2], [-1, 4], [4, -2]]) P(rx, ry, '#4e4a56');          // rivets
     }
 }
 
