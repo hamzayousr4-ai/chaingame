@@ -65,6 +65,8 @@ ground(150, 172, 48)
 trunk(156, 163, 6, H - 1)                    # the trunk itself
 branch(164, 172, 40); branch(147, 155, 33); branch(164, 174, 25); branch(148, 155, 18)
 branch(164, 178, 11)                         # the top bough: onto the canopy
+branch(149, 155, 6)                          # a lip off the tree's crown...
+at(150, 13, 'o')                             # ...with a chain and ring hanging from its edge
 # 6. the canopy (171-250): high branches and boughs
 trunk(196, 199, 9, H - 1); trunk(226, 229, 0, H - 1)
 branch(178, 195, 12); branch(200, 212, 16); at(206, 4, 'o')
