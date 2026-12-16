@@ -15,7 +15,7 @@ SHEETS = {'sheet1': [8] * 6, 'sheet1b': [6, 8, 8, 4, 4], 'sheet2': [4, 2, 3, 3, 
 # the standing frame each sheet is scaled by (its height = TARGET_H)
 REF = {'sheet1': [(0, c) for c in range(8)], 'sheet1b': [(0, c) for c in range(6)], 'sheet2': [(3, 2)], 'sheet3': [(0, 0)]}
 ANIMS = {
-  'idle':   ('sheet1b', [(0, c) for c in range(6)], 6, True),
+  'idle':   ('sheet1b', [(0, c) for c in range(6)], 2.2, True),
   'run':    ('sheet1b', [(1, c) for c in range(8)], 12, True),
   'sprint': ('sheet1b', [(2, c) for c in range(8)], 15, True),
   'rise':   ('sheet2', [(0, c) for c in range(4)], 12, False),
@@ -245,9 +245,54 @@ def shrink(im, SCALE):
     return out
 
 HAND_RULE = {'swing': 'top', 'zip': 'front', 'throw': 'front'}
+def despeckle(f):
+    # a lone pixel whose colour no neighbour shares is noise from the downscale:
+    # it takes the most common colour around it (or goes, if it sticks out alone)
+    px = f.load(); W, H = f.size; out = f.copy(); o = out.load()
+    for y in range(H):
+        for x in range(W):
+            p = px[x, y]
+            if not p[3]: continue
+            nb = [px[x + dx, y + dy] for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)) if 0 <= x + dx < W and 0 <= y + dy < H]
+            solid = [q for q in nb if q[3]]
+            if len(solid) <= 1: o[x, y] = (0, 0, 0, 0); continue
+            close = lambda q: abs(q[0] - p[0]) + abs(q[1] - p[1]) + abs(q[2] - p[2]) < 40
+            if not any(close(q) for q in solid):
+                o[x, y] = Counter(solid).most_common(1)[0][0]
+    out.hand = getattr(f, 'hand', None)
+    return out
+
+area = lambda f: sum(1 for v in f.getchannel('A').tobytes() if v)
+cells_cache = {}
+def cellc(sh, r, c):
+    if (sh, r, c) not in cells_cache: cells_cache[(sh, r, c)] = cell(sh, r, c)
+    return cells_cache[(sh, r, c)]
+
+# pass 1 at each sheet's scale; pass 2 rescales every animation so the body covers
+# the same area as standing (the generator drew some rows smaller than others)
+first = {a: [shrink(cellc(sh, r, c), SCALES[sh]) for r, c in cells] for a, (sh, cells, fps, loop) in ANIMS.items()}
+A_IDLE = sum(area(f) for f in first['idle']) / len(first['idle'])
 frames = {}
 for a, (sh, cells, fps, loop) in ANIMS.items():
-    frames[a] = [shrink(cell(sh, r, c), SCALES[sh]) for r, c in cells]
+    k = (sum(area(f) for f in first[a]) / len(first[a]) / A_IDLE) ** 0.5
+    if abs(k - 1) < 0.03: frames[a] = first[a]
+    else: frames[a] = [shrink(cellc(sh, r, c), SCALES[sh] * k) for r, c in cells]
+    frames[a] = [despeckle(f) for f in frames[a]]
+    print(f'{a:10s} size x{1 / k:.2f}')
+
+# idle: the generated idle frames don't agree with each other pixel for pixel, so the
+# idle is one clean standing frame breathing: the body above the belt sinks a pixel
+# and rises again, the hair settles a beat later
+def breathe(f):
+    W, H = f.size; out = []
+    belt = int(H * 0.45); hair = int(H * 0.22)
+    for step in (0, 1, 1, 0):
+        g = Image.new('RGBA', (W, H)); g.paste(f.crop((0, belt, W, H)), (0, belt))
+        g.alpha_composite(f.crop((0, 0, W, belt)), (0, step))
+        g.hand = (f.hand[0], f.hand[1] + step) if f.hand else None
+        out.append(g)
+    return out
+frames['idle'] = breathe(frames['idle'][0])
 
 # one shared palette for every frame, so the hero never shifts colour between poses
 allpx = Image.new('RGBA', (sum(f.width for fs in frames.values() for f in fs), 64))
@@ -289,6 +334,12 @@ for a, fs in frames.items():
         else: hand = f.hand
         meta.append([x, H - f.height, f.width, f.height, ax, round(hand[0], 1), round(hand[1], 1)])
         x += f.width + 1
+    # run cycles: keep the head level. A frame drawn shorter (legs tucked) is lifted
+    # off the ground by the difference, so it reads as the airborne beat of a stride
+    # instead of the whole body dropping; tall frames stay planted.
+    if a in ('run', 'sprint'):
+        hs = sorted(m[3] for m in meta); Hn = hs[int(len(hs) * 0.75)]
+        for m in meta: m.append(max(0, min(4, Hn - m[3])))
     # a grip that jumps far from both neighbours is a misread: take their average
     if len(meta) >= 3:
         for i in range(len(meta)):

@@ -67,7 +67,7 @@ export function loadHero() {
         return c;
       };
       HERO.anims[name] = { fps: a.fps, loop: a.loop, frames: a.frames.map((f) => ({
-        w: f[2], h: f[3], ax: f[4], hx: f[5] ?? f[4] + 5, hy: f[6] ?? f[3] * 0.55,
+        w: f[2], h: f[3], ax: f[4], hx: f[5] ?? f[4] + 5, hy: f[6] ?? f[3] * 0.55, lift: f[7] || 0,
         r: cut(f, false), l: cut(f, true), wr: cut(f, false, '#ffffff'), wl: cut(f, true, '#ffffff'),
         tr: cut(f, false, 'rgba(143,127,150,0.85)'), tl: cut(f, true, 'rgba(143,127,150,0.85)'),
       })) };

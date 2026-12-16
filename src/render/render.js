@@ -651,7 +651,7 @@ export class Renderer {
         const L = t.f < 0, im = L ? fr.tl : fr.tr, ax = L ? fr.w - 1 - fr.ax : fr.ax;
         g.globalAlpha = 0.1 + i * 0.07;
         g.setTransform(1, 0, -t.lean * 0.6, 1, Math.round((t.x + cam.ox) * RS), Math.round((t.y + b.hh + cam.oy) * RS));
-        g.drawImage(im, -ax, -fr.h);
+        g.drawImage(im, -ax, -fr.h - fr.lift);
       });
       g.globalAlpha = 1; g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
     } else if (hero.trail.length) {
@@ -668,12 +668,12 @@ export class Renderer {
       const im = fr[k + (L ? 'l' : 'r')], ax = wallPose ? (L ? 9 : fr.w - 10) : L ? fr.w - 1 - fr.ax : fr.ax;   // wall poses: the hand side touches the wall
       // where the chain leaves his hand in this frame (game px from the feet): the
       // hero eases his grip toward it, and the chain hangs from there
-      const hx = L ? fr.w - 1 - fr.hx : fr.hx, hy = fr.hy - fr.h;
+      const hx = L ? fr.w - 1 - fr.hx : fr.hx, hy = fr.hy - fr.h - fr.lift;
       hero.handTarget = { x: ((hx - ax) - hero.lean * 0.6 * hy) / RS, y: hy / RS };
       g.globalAlpha = 1;
       g.setTransform(sx, 0, -hero.lean * 0.6 * sy, sy, Math.round((b.x + cam.ox) * RS), Math.round((b.y + b.hh + cam.oy) * RS));
       if (rot) { g.translate(0, -20); g.rotate(rot); g.translate(0, 20); }
-      g.drawImage(im, -ax, -fr.h);
+      g.drawImage(im, -ax, -fr.h - fr.lift);
       g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
     } else {
       const spr = this.heroSprite(hero, hero.hurtFlash > 0.15 ? 'white' : null);
