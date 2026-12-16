@@ -175,6 +175,8 @@ export class Chain {
     const w = this.world;
     w.rings = w.rings.filter((q) => !q.plant);
     const p = { x: x + nx * 1, y: y + ny * 1, r: 3, kind: 'ring', plant: true, nx, ny, t: 0 };
+    // bitten into cracked bark: the anchor remembers it, so a yank can tear it out (Rend)
+    if (this._plantBox && this._plantBox.mat === 'cracked') p.crack = this._plantBox;
     w.rings.push(p);
     this.hook(p);
     sfx.stone(420); sfx.clink(1);
@@ -214,6 +216,26 @@ export class Chain {
   yank() {
     if (this.yankCD > 0) return;
     const w = this.world, hero = w.hero, hb = hero.body;
+    // REND: the blade is bitten into cracked bark. With the ability, a yank tears the
+    // bark out toward you; without it, the bark holds and only shakes
+    if (this.state === 'hooked' && this.a.ref && this.a.ref.crack && !this.a.ref.crack.broken) {
+      const crack = this.a.ref.crack;
+      this.yankCD = CFG.yankCooldown; hero.yankPose = 0.18;
+      if (w.abilities.rend) {
+        const d = norm(hb.x - this.head.x, hb.y - this.head.y);
+        w.breakWall(crack, this.head.x, this.head.y, -d.x, -d.y, 2000);
+        w.hitstop.add(0.08 * CFG.hitStop);
+        w.particles.sparks(this.head.x, this.head.y, d.x, d.y, 16, 260);
+        this.release();
+        hb.vx += d.x * 120; hb.vy += d.y * 60 - 60;
+        sfx.yank(true);
+      } else {
+        crack.shake = 0.25; sfx.thud(320); sfx.yank(false);
+        w.camera.shake(0.12);
+        if (!w.rendHinted) { w.rendHinted = true; w.flash('', 'The bark holds. Something stronger could tear it.', 2.6); }
+      }
+      return;
+    }
     // yanking a Chainbreaker that's hauling on the chain tears it loose (then the yank flings it)
     if (this.state === 'hooked' && this.a.ref && this.a.ref.breaker) this.a.ref.loseGrip();
     // yanking a hanging cage snaps its chain: it drops toward you
@@ -488,7 +510,7 @@ export class Chain {
       if (end === this.a && this.state === 'out' && this.flight && (r.hitX || r.hitY)) {
         const box = r.hitX ? r.boxX : r.boxY;
         const vin0 = Math.max(Math.abs(r.vx), Math.abs(r.vy));
-        if (box && box.mat !== 'bound' && box.mat !== 'gate' && vin0 > 200) { this.plant(body.x, body.y, r.hitX ? -r.hitX : 0, r.hitY ? -r.hitY : 0); continue; }
+        if (box && box.mat !== 'bound' && box.mat !== 'gate' && vin0 > 200) { this._plantBox = box; this.plant(body.x, body.y, r.hitX ? -r.hitX : 0, r.hitY ? -r.hitY : 0); this._plantBox = null; continue; }
       }
       if (r.hitX || r.hitY) {
         const vin = Math.max(Math.abs(r.vx), Math.abs(r.vy));

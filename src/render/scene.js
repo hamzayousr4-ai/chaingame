@@ -548,7 +548,7 @@ export class Scene {
     // cracked stone (breakable): rough blocks with a lit jagged crack running through
     for (const b of world.breakables) {
       if (b.broken || !vis(b.x, b.y)) continue;
-      if (!b.art) b.art = this.crackedArt(b);
+      if (!b.art) b.art = world.level.world ? this.crackedBark(b) : this.crackedArt(b);
       g.drawImage(b.art, b.x, b.y, b.w, b.h);
       if (b.shake > 0) P(b.x, b.y, 'rgba(255,240,230,0.25)', b.w, b.h);
     }
@@ -624,6 +624,20 @@ export class Scene {
       const y = Math.round(r.y + Math.sin((r.t || 0) * 3) * 2);
       if (!drawProp(g, 'relic_' + r.kind, r.x, r.y + Math.sin((r.t || 0) * 3) * 2, 'center')) this.drawRelic(P, r.kind, Math.round(r.x), y, t);
     }
+    // a chain ability waiting to be picked up: a heavy iron link, turning, haloed
+    for (const pk of world.pickups || []) {
+      if (!vis(pk.x, pk.y)) continue;
+      const x = Math.round(pk.x), y = Math.round(pk.y), turn = Math.abs(Math.cos(t * 2.2));
+      const rw = Math.max(1, Math.round(5 * turn)), rh = 7;
+      g.globalAlpha = 0.35 + 0.15 * Math.sin(t * 5);
+      g.drawImage(this.glowCool, x - 26, y - 26);
+      g.globalAlpha = 1;
+      for (let a = 0; a < 28; a++) {
+        const q = (a / 28) * Math.PI * 2, px = x + Math.cos(q) * rw, py = y + Math.sin(q) * rh;
+        P(Math.round(px), Math.round(py), Math.cos(q) < -0.2 ? '#fff4d6' : Math.sin(q) > 0.3 ? '#6e6a78' : '#c9c4d4');
+      }
+      for (let i = 0; i < 3; i++) { const ph = (t * 0.8 + i / 3) % 1; P(x - 4 + i * 4, Math.round(y + 8 - ph * 22), ph < 0.7 ? '#fff4d6' : '#c9b48a'); }
+    }
     // doorway warnings: red eyes in the dark
     for (const [key, d] of Object.entries(L.doors || {})) {
       const k = world.doorFx[key] || 0;
@@ -631,6 +645,32 @@ export class Scene {
       const dx = d.side < 0 ? d.wall - 14 : d.wall + 2;
       if (Math.floor(t * 10) % 3 !== 0) { P(dx + 4, d.y - 13, '#ff4a40'); P(dx + 7, d.y - 13, '#ff4a40'); }
     }
+  }
+
+  // cracked bark (the open world): a split in the trunk, the bark around it splintered
+  // and lifting at the edges, the wood inside paler, deep dark at the bottom of the split
+  crackedBark(b) {
+    const c = canvas(b.w * 2, b.h * 2), g = c.getContext('2d');
+    const rnd = seeded(b.x * 7 + b.y);
+    const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    const BK = ['#1b302c', '#223b34', '#2a473d', '#335445', '#3e624f'];
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const k = Math.floor((Math.sin(y * 0.35 + x * 0.9) * 0.5 + 0.5) * 3 + rnd() * 1.5);
+      // the panel's sides are ragged so it sits in the trunk, not on it
+      const e = Math.min(x, c.width - 1 - x);
+      if (e < 2 && rnd() < 0.55) continue;
+      P(x, y, BK[Math.min(4, k)]);
+    }
+    let x = Math.floor(c.width / 2);
+    for (let y = 1; y < c.height - 1; y++) {
+      x += rnd() < 0.3 ? -1 : rnd() < 0.45 ? 1 : 0; x = Math.max(4, Math.min(c.width - 5, x));
+      const wdt = 1 + (y > 6 && y < c.height - 6 ? 2 : 1);
+      P(x - wdt, y, '#8fb39a'); P(x - wdt + 1, y, '#5d8470', wdt - 1, 1);       // pale split wood, lit edge
+      P(x, y, '#070e0c', 2, 1);                                               // the dark of the split
+      P(x + 2, y, '#10201b');
+      if (rnd() < 0.08) { const dir = rnd() < 0.5 ? -1 : 1; for (let k = 1; k < 6; k++) P(x + dir * k, y + k, '#10201b'); }
+    }
+    return c;
   }
 
   crackedArt(b) {
@@ -684,6 +724,15 @@ export class Scene {
       g.fillRect(Math.round(x * 2) / 2, Math.round(y * 2) / 2, 0.5, 0.5);
     }
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    // secrets: their bark cover (painted into the terrain) fades away once the crack beside them breaks
+    for (const S of world.level.secretArt || []) {
+      const open = world.breakables.some((b) => b.broken && b.x + b.w >= S.x - 8 && b.x <= S.x + S.w + 8 && b.y + b.h >= S.y - 8 && b.y <= S.y + S.h + 8);
+      if (!open || S.alpha <= 0) continue;
+      // fade the bark out of the terrain itself over half a second
+      S.alpha = Math.max(0, S.alpha - 1 / 30);
+      const c = S.ctx; c.save(); c.globalCompositeOperation = 'destination-out';
+      c.globalAlpha = S.alpha > 0 ? 0.14 : 1; c.fillRect(S.X0, S.Y0, S.Wp, S.Hp); c.restore();
+    }
     const L = world.level;
     const vis = (x, y, m = 60) => x > cam.x - m && x < cam.x + VW + m && y > cam.y - m && y < cam.y + VH + m;
     for (const b of L.decor.braziers || []) {

@@ -103,6 +103,9 @@ export class World {
     this.timeScale = 1;
     this.slowmo = { k: 0, budget: CFG.slowmoMax, linger: 0, active: false };
     this.abilities = { tether: true };
+    // abilities earned in the open world are kept between sessions
+    try { Object.assign(this.abilities, JSON.parse(localStorage.getItem('chaingame.abilities') || '{}')); } catch (e) { /* storage unavailable */ }
+    this.pickups = [];
     this.yankMul = 1;
     this.setChainBonus(0);
     this.safeSpot = null;
@@ -193,7 +196,15 @@ export class World {
 
   tier() { return (this.mode === 'keep' || this.mode === 'explore') ? (this.director ? this.director.tier() : 1) : this.waves.current; }
   flash(text, sub = '', t = 1.6) { this.banner = { text, sub: sub || '', t, max: t }; }
-  relicVisible(r) { return (this.mode === 'keep' || this.mode === 'explore') && (!this.director || this.director.relicAvailable(r)); }
+  relicVisible(r) { return (this.mode === 'keep' || this.mode === 'explore') && (!this.director || this.director.relicAvailable(r)) && !this.inHiddenSecret(r.x, r.y); }
+  // inside a secret whose crack is still whole: unseen
+  inHiddenSecret(x, y) {
+    for (const S of this.level.secrets || []) {
+      if (x < S.x || x >= S.x + S.w || y < S.y || y >= S.y + S.h) continue;
+      return !this.breakables.some((b) => b.broken && b.x + b.w >= S.x - 8 && b.x <= S.x + S.w + 8 && b.y + b.h >= S.y - 8 && b.y <= S.y + S.h + 8);
+    }
+    return false;
+  }
 
   respawnHero(x, y) {
     const old = this.hero;
@@ -256,19 +267,58 @@ export class World {
     if (this.director) this.director.event('cageCut');
   }
 
+  // ---- chain abilities: dropped by enemies, picked up by touch ----
+  static ABILITY = {
+    rend: { name: 'REND', line: 'Bite into cracked bark, then yank to tear it out' },
+  };
+  dropAbility(id, x, y) {
+    if (this.abilities[id] || this.pickups.some((p) => p.id === id)) return;
+    this.pickups.push({ kind: 'ability', id, x, y, vy: -160, t: 0, landed: false });
+    this.particles.sparks(x, y, 0, -1, 18, 180);
+    sfx.shrine();
+  }
+  updatePickups(dt) {
+    const hb = this.hero.body;
+    for (const p of this.pickups) {
+      p.t += dt;
+      if (!p.landed) {
+        // it pops up and falls to the nearest ground, then floats there
+        p.vy += 500 * dt; p.y += p.vy * dt;
+        if (p.vy > 0 && this.solidAt(p.x, p.y + 10)) { p.landed = true; p.baseY = Math.floor((p.y + 10) / 8) * 8 - 14; p.y = p.baseY; }
+      } else p.y = p.baseY + Math.sin(p.t * 2.5) * 2;
+      if (!this.hero.dead && Math.abs(hb.x - p.x) < 12 && Math.abs(hb.y - p.y) < 20) this.grantAbility(p);
+    }
+    this.pickups = this.pickups.filter((p) => !p.taken);
+  }
+  grantAbility(p) {
+    p.taken = true;
+    this.abilities[p.id] = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem('chaingame.abilities') || '{}'); saved[p.id] = true;
+      localStorage.setItem('chaingame.abilities', JSON.stringify(saved));
+    } catch (e) { /* ignore */ }
+    const A = World.ABILITY[p.id] || { name: p.id.toUpperCase(), line: '' };
+    this.flash(A.name, A.line, 3.4);
+    this.hitstop.add(0.12); this.camera.shake(0.3);
+    this.particles.ring(p.x, p.y); this.particles.sparks(p.x, p.y, 0, -1, 24, 220);
+    this.hero.launchGlow = 0.6;
+    sfx.shrine();
+  }
+
   // Something heavy hit cracked stone hard enough: it gives way.
   breakWall(b, x, y, nx, ny, momentum) {
     if (b.broken) return;
     b.broken = true;
     this.rebuildSolids();
     const P = this.particles;
-    for (let i = 0; i < 4; i++) P.chunks(b.x + b.w / 2, b.y + 10 + i * (b.h - 20) / 3, -nx || 1, -ny - 0.3, ['#7c6479', '#5f4b63', '#a8909f', '#3f3149', '#2a2033'], 10, 260);
+    const bark = this.level.world, cols = bark ? ['#2e6c79', '#225861', '#1a3f4a', '#407c82', '#14303b'] : ['#7c6479', '#5f4b63', '#a8909f', '#3f3149', '#2a2033'];
+    for (let i = 0; i < 4; i++) P.chunks(b.x + b.w / 2, b.y + 10 + i * (b.h - 20) / 3, -nx || 1, -ny - 0.3, cols, 10, 260);
     P.dust(b.x + b.w / 2, b.y + b.h - 6, 14, 90);
     P.spray(b.x + b.w / 2, b.y + b.h, 0, -1, 16, 160);
     this.impacts.hit({ kind: 'env', x, y, nx, ny, speed: 900, mass: 7, material: 'tower', big: true });
     this.camera.shake(0.45);
     sfx.crumble();
-    this.flash('The wall gives way', null, 1.4);
+    this.flash(bark ? 'The bark tears away' : 'The wall gives way', null, 1.4);
     void momentum;
   }
   // check a body slamming into a breakable
@@ -420,6 +470,7 @@ export class World {
     // 2. move with collision
     this.hero.move(dt);
     this.checkVoid();
+    if (this.pickups && this.pickups.length) this.updatePickups(dt);
     for (const e of this.enemies) {
       const b = e.body, vx = b.vx, vy = b.vy;
       const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, e.flung ? 0.3 : 0, e.type !== 'flyer' && !e.flung && !e.hooked ? 9 : 0);

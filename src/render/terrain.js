@@ -100,7 +100,10 @@ export function* drawTerrainSteps(canvas, L) {
     for (let v = 0; v < 256; v++) { texRank[v] = Math.min(0.999, (acc + hist[v] / 2) / n); acc += hist[v]; }
   }
   const G = L.grid, W = G.W, H = G.H;
-  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? '#' : G.rows[y][x]);
+  // a secret (a hollow behind cracked bark) is painted as solid trunk until found
+  const SEC = (L.secrets || []).map((S) => [S.x / 8, S.y / 8, S.x / 8 + S.w / 8, S.y / 8 + S.h / 8]);
+  const inSecret = (x, y) => SEC.some(([a, b, c, d]) => x >= a && x < c && y >= b && y < d);
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? '#' : inSecret(x, y) ? '#' : G.rows[y][x]);
   const solidC = (x, y) => SOLID.includes(at(x, y));
   // cell depth from open air (BFS), capped
   const depth = new Uint8Array(W * H).fill(255), q = [];
@@ -1051,6 +1054,9 @@ export function* drawTerrainSteps(canvas, L) {
   }
   if (art) placeArt(g, art, runs, L, at, solidC, s0, rampAt);
   g.restore();
+  // secrets were painted as trunk (see at()); the scene erases that bark from the
+  // terrain when the crack beside one is broken
+  L.secretArt = (L.secrets || []).map((S) => ({ ...S, ctx: g, X0: (S.x / 8) * C, Y0: (S.y / 8) * C, Wp: (S.w / 8) * C, Hp: (S.h / 8) * C, alpha: 1 }));
   return true;
 }
 
