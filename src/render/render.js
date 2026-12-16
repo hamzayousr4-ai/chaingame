@@ -688,25 +688,7 @@ export class Renderer {
   // to the rope's direction there. Drawn at full 2x detail. Links near the
   // head flash white for a moment when the chain strikes something.
   drawChain(chain) {
-    const g = this.g, cam = this.world.camera;
-    let lx = chain.lx, ly = chain.ly;
-    const n = lx.length;
-    // the hero's end of the chain is drawn in his hand: the last links bend from
-    // the steady physics point to the grip in the frame being shown
-    const hero = this.world.hero;
-    if (chain.b && chain.b.kind === 'hero' && hero.handOff) {
-      const P = hero.hand(), G = hero.grip(), dx = G.x - P.x, dy = G.y - P.y;
-      if (dx || dy) {
-        lx = Float32Array.from(lx); ly = Float32Array.from(ly);
-        // spread the bend over the last 18 px of chain
-        let s = 0;
-        for (let i = n - 1; i > 0 && s < 18; i--) {
-          const w = 1 - s / 18;
-          lx[i] += dx * w; ly[i] += dy * w;
-          s += Math.hypot(chain.lx[i] - chain.lx[i - 1], chain.ly[i] - chain.ly[i - 1]);
-        }
-      }
-    }
+    const lx = chain.lx, ly = chain.ly, n = lx.length, g = this.g, cam = this.world.camera;
     const half = Math.floor(LINK_SPRITE_SIZE / 2);
     const pts = [];
     let carry = 0;
