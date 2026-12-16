@@ -88,13 +88,17 @@ export class Hero {
     }
   }
 
-  // Where the chain leaves the hero: his hand in the painted frame being shown
-  // (eased, so swapping frames never yanks the chain), or a point at his side
-  // before the art has loaded.
+  // The chain is pulled from a steady point at the hero's side: what the physics
+  // sees must not jump when the drawn pose changes (a swing pose puts the hands
+  // overhead, 10 px higher: moving the rope's end with it yanked the hero about).
   hand() {
-    const b = this.body, o = this.handOff;
-    if (o) return { x: b.x + o.x, y: b.y + b.hh + o.y };
+    const b = this.body;
     return { x: b.x + this.facing * 4, y: b.y - 2 };
+  }
+  // Where the hand is in the drawn frame: the chain is drawn bending into it.
+  grip() {
+    const b = this.body, o = this.handOff;
+    return o ? { x: b.x + o.x, y: b.y + b.hh + o.y } : this.hand();
   }
 
   computeAim(input) {
