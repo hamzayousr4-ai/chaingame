@@ -42,6 +42,7 @@ function voro(x, y, size, s) {
 //   rag: [underside, sides, top] break-up depth in fine px; ivy: curtain colours
 //   (null: none), ivyP: how thick the curtains are; moss: joint moss colour
 const WEATHER = {
+  forest: { rag: [6, 3, 0.12], ivy: [[30, 74, 84], [44, 100, 106], [99, 163, 156]], ivyP: 0.6, moss: [44, 102, 108] },
   yard: { rag: [6, 3, 0.12], ivy: [[38, 54, 40], [52, 72, 48], [70, 92, 58]], ivyP: 0.7, moss: [58, 74, 50] },
   bridge: { rag: [5, 3, 0.1], ivy: [[36, 56, 50], [52, 76, 64], [76, 104, 84]], ivyP: 0.68, moss: [54, 70, 62] },
   well: { rag: [6, 3, 0.12], ivy: [[30, 52, 42], [42, 70, 54], [88, 130, 104]], ivyP: 0.75, moss: [50, 80, 60] },
@@ -51,6 +52,9 @@ const WEATHER = {
 };
 
 export const MATS = {
+  // the forest: deep teal earth, lit pale along its tops (the light is behind and above)
+  forest: { smooth: true, body: 'earth', pal: hx('#13303a', '#16363f', '#193c46', '#1c424c'), rock: hx('#225861', '#286069', '#2c666c', '#1d4f60'),
+    cap: 'grass', capPal: hx('#2c666c', '#407c82', '#69aba0', '#1d4f60'), under: 'roots', round: 6, erode: 0.3 },
   yard: { smooth: true, body: 'earth', pal: hx('#2a2026', '#33272c', '#3c2f33', '#46383a'), rock: hx('#4e4552', '#605564', '#7a6e7c', '#3a3240'),
     cap: 'grass', capPal: hx('#3f4a34', '#56603f', '#717a4c', '#2e3628'), under: 'roots', round: 6, erode: 0.35 },
   bridge: { body: 'ashlar', bw: 26, bh: 13, pal: hx('#323949', '#3a4254', '#434c60', '#2b3140'), mortar: hx('#151922')[0],

@@ -5,10 +5,11 @@ import { buildArena } from './levels/arena.js';
 import { buildKeep } from './levels/keep.js';
 import { KeepDirector } from './director.js';
 import { Run } from '../gen/run.js';
+import { buildForest } from '../world/areas.js';
 import { Body } from '../physics/body.js';
 import { moveBody, overlapBox, raycast, segBox, segCircle, pointInBoxes } from '../physics/collide.js';
 
-const LEVELS = { arena: buildArena, keep: buildKeep, run: () => (CURRENT_RUN ? CURRENT_RUN.level() : buildKeep()) };
+const LEVELS = { arena: buildArena, keep: buildKeep, forest: buildForest, run: () => (CURRENT_RUN ? CURRENT_RUN.level() : buildKeep()) };
 let CURRENT_RUN = null;
 // generated levels (a run's biomes) register themselves here by id
 export function registerLevel(id, build) { LEVELS[id] = build; }
@@ -120,7 +121,7 @@ export class World {
     else this.run = null;
     this.reset(levelId || this.levelId);
     this.state = 'play';
-    if (this.mode === 'keep') this.director = new KeepDirector(this);
+    if ((this.mode === 'keep' || this.mode === 'explore')) this.director = new KeepDirector(this);
     else this.waves.start();
     this.camera.snap(this);
   }
@@ -180,9 +181,9 @@ export class World {
     this.chainBonus = n;
   }
 
-  tier() { return this.mode === 'keep' ? (this.director ? this.director.tier() : 1) : this.waves.current; }
+  tier() { return (this.mode === 'keep' || this.mode === 'explore') ? (this.director ? this.director.tier() : 1) : this.waves.current; }
   flash(text, sub = '', t = 1.6) { this.banner = { text, sub: sub || '', t, max: t }; }
-  relicVisible(r) { return this.mode === 'keep' && (!this.director || this.director.relicAvailable(r)); }
+  relicVisible(r) { return (this.mode === 'keep' || this.mode === 'explore') && (!this.director || this.director.relicAvailable(r)); }
 
   respawnHero(x, y) {
     const old = this.hero;
@@ -445,7 +446,7 @@ export class World {
     // 5. visuals, waves, cleanup
     this.chain.updateLinks(dt);
     this.hero.updateScarf(dt);
-    if (this.mode === 'keep') { if (this.director) this.director.update(dt); } else this.waves.update(dt);
+    if ((this.mode === 'keep' || this.mode === 'explore')) { if (this.director) this.director.update(dt); } else this.waves.update(dt);
     for (const b of this.breakables) b.shake = Math.max(0, b.shake - dt);
     for (const k of Object.keys(this.doorFx)) this.doorFx[k] = Math.max(0, this.doorFx[k] - dt);
     this.impacts.step(dt);
@@ -658,7 +659,7 @@ export class World {
   onHeroDeath() {
     this.state = 'dead';
     this.chain.retract();
-    if (this.mode === 'keep') return;
+    if ((this.mode === 'keep' || this.mode === 'explore')) return;
     // personal bests
     try {
       const b = JSON.parse(localStorage.getItem('chaingame.best') || '{}');

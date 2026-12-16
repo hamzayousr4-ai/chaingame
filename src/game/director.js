@@ -175,7 +175,8 @@ export class KeepDirector {
       if (past) { g.slammed = true; this.applyGates(false); }
     }
     // a run's exit (old exit rooms, where no join is authored): step into it
-    const X = w.level.join && w.level.join.out ? null : w.level.exit;
+    // (the open world has no exits: its areas run on into each other)
+    const X = w.level.world || (w.level.join && w.level.join.out) ? null : w.level.exit;
     if (X && !this.exiting && !hero.dead && Math.abs(hb.x - X.x) < 10 && Math.abs(hb.y + hb.hh - X.y) < 10) { this.exiting = true; w.exitReached = true; sfx.shrine(); }
 
     // found words: stand by the remains or a tablet to read it (once per visit)

@@ -42,6 +42,7 @@ void SC_BASE;
 // Per-biome look for generated runs: a light grade over the stone, and for
 // indoor biomes the colours of the back wall.
 export const BIOME_LOOK = {
+  forest: { grade: 'rgba(60,140,140,0.03)' },
   yard: { grade: 'rgba(120,110,150,0.03)' },
   bridge: { grade: 'rgba(90,120,170,0.04)' },
   well: { grade: 'rgba(60,120,110,0.04)', indoor: true, back: '#15191b', backD: '#0e1113', backL: '#1d2427' },

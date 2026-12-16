@@ -1,0 +1,88 @@
+# THE DROWNED FOREST: the first area of the open world, authored by hand.
+# One continuous stretch of misty forest over still water, about ten screens wide
+# and four tall. Usage: python3 tools/world_forest.py  (writes src/world/forest-map.js)
+#
+# Left to right:
+#   1. The clearing      a resting stone (checkpoint) under a great tree; you wake here
+#   2. The roots         rolling ground down to the water's edge, roots to vault
+#   3. The fallen log    a trunk lies across the water, broken in the middle: swing
+#                        across on the ring under the old branch
+#   4. The islands       stumps standing out of the water, rings between them
+#   5. The great tree    a trunk you climb by wall jumps and branches, up into
+#   6. The canopy        a high run of branches and boughs, long jumps and swings
+#   7. The low path      muddy ground under the canopy, pools between
+#   8. The far bank      rising ground; cracked bark high on the last tree hides a
+#                        hollow (opened later by the chain ability)
+#
+# Cells are 8 px. '#' earth and wood, '-' branches you can stand on from above,
+# 'o' a ring to hook, 'P' where you wake, 'S' the resting stone, '$' a reward,
+# 'x' cracked bark, 'X' the way on. Below the water line is water (falling in costs
+# a heart and puts you back on the bank).
+import os, json
+W, H = 300, 66
+WATER = 55                                   # the water's surface row
+g = [['.'] * W for _ in range(H)]
+
+def rect(x0, y0, x1, y1, c='#'):
+    for y in range(max(0, y0), min(H, y1 + 1)):
+        for x in range(max(0, x0), min(W, x1 + 1)): g[y][x] = c
+def ground(x0, x1, top):                     # earth from top down to the lake bed
+    rect(x0, top, x1, H - 1)
+def slope(x0, y0, x1, y1):                   # ground from (x0,y0) to (x1,y1), one row per column at most
+    n = x1 - x0
+    for i in range(n + 1):
+        ground(x0 + i, x0 + i, round(y0 + (y1 - y0) * i / max(1, n)))
+def trunk(x0, x1, y0, y1): rect(x0, y0, x1, y1)
+def branch(x0, x1, y): rect(x0, y, x1, y, '-')
+def at(x, y, c): g[y][x] = c
+
+# 1. the clearing (0-34): ground at row 44 under the great tree on the left edge
+trunk(0, 5, 0, 43)
+ground(0, 34, 44)
+branch(6, 14, 30)                            # a low bough over the resting stone
+at(10, 43, 'S'); at(16, 43, 'P')
+# 2. the roots (35-66): rolling ground down to the water's edge
+slope(35, 44, 44, 47); ground(45, 52, 47); slope(53, 47, 58, 46); slope(59, 46, 66, 52)
+rect(48, 44, 50, 46)                         # a knot of roots to vault
+# 3. the fallen log over the water (67-112), broken in the middle
+rect(67, 50, 84, 52)                         # the near half, resting on the bank
+rect(95, 51, 112, 53)                        # the far half
+trunk(86, 89, 18, 41)                        # a dead tree standing in the water...
+branch(76, 99, 28)                           # ...its old branch reaching over the break
+at(90, 32, 'o')                              # the ring under it: swing the gap
+rect(86, 42, 89, H - 1)                      # its foot in the water
+# 4. the islands (113-150): stumps in the water, rings between
+for x, top in ((114, 53), (124, 50), (135, 52), (146, 49)):
+    rect(x, top, x + 4, H - 1)
+for x in (120, 131, 142): at(x, 38, 'o')
+branch(113, 145, 30)                         # a long bough the rings hang from
+trunk(110, 112, 22, H - 1)                   # its tree, rooted in the lake bed
+# 5. the great tree (151-170): climb it by wall jumps and branches
+ground(150, 172, 48)
+trunk(156, 163, 6, H - 1)                    # the trunk itself
+branch(164, 172, 40); branch(147, 155, 33); branch(164, 174, 25); branch(148, 155, 18)
+branch(164, 178, 11)                         # the top bough: onto the canopy
+# 6. the canopy (171-250): high branches and boughs
+trunk(196, 199, 9, H - 1); trunk(226, 229, 0, H - 1)
+branch(178, 195, 12); branch(200, 212, 16); at(206, 4, 'o')
+branch(214, 225, 10); branch(230, 246, 14)
+rect(207, 2, 225, 3)                         # a high bough from the tree, the ring hangs from it
+# 7. the low path (171-250): muddy ground under the canopy, pools between
+ground(173, 186, 49); ground(190, 210, 50); ground(214, 232, 49); ground(236, 250, 51)
+for x0, x1 in ((187, 189), (211, 213), (233, 235)): rect(x0, 53, x1, H - 1)   # pool beds
+# 8. the far bank (251-299): rising ground; the last tree hides a hollow
+slope(251, 51, 262, 45); ground(263, 299, 45)
+trunk(276, 284, 6, H - 1)
+branch(268, 275, 34); branch(285, 294, 26); branch(268, 275, 18)
+for y in (20, 21, 22): at(276, y, 'x')       # cracked bark: the hollow is behind it
+rect(277, 18, 282, 23, '.'); at(280, 23, '$')   # the hollow
+rect(277, 24, 282, 24)
+at(296, 44, 'X')
+
+rows = [''.join(r) for r in g]
+out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src/world/forest-map.js')
+os.makedirs(os.path.dirname(out), exist_ok=True)
+with open(out, 'w') as f:
+    f.write('// Generated by tools/world_forest.py: do not edit by hand.\n')
+    f.write('export const FOREST = ' + json.dumps({'id': 'drowned_forest', 'water': WATER, 'rows': rows}, indent=0) + ';\n')
+print('forest', W, 'x', H, 'water at row', WATER)

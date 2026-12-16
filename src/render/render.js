@@ -2,6 +2,7 @@
 // snaps to whole canvas pixels; the main loop scales that canvas to the screen
 // by a whole number with nearest-neighbour, so pixels stay even and sharp.
 import { drawBlades } from './grass.js';
+import { drawAtmosphere } from './atmos.js';
 import { VW as W, VH as H } from './scene.js';
 import { linkSprite, LINK_SPRITE_SIZE, LINK_PITCH } from './chainArt.js';
 import { enemySprite } from './enemyArt.js';
@@ -169,6 +170,7 @@ export class Renderer {
     this.drawAim(world, input);
     if (world.debug) this.drawDebug(world);
     this.scene.drawFront(g, world, time, cam, RS);
+    drawAtmosphere(g, world, time, cam, RS, W * RS, H * RS);
     if (world.slowmo && world.slowmo.k > 0.01) this.drawSlowmo(world);
     if (world.impacts.frame) this.drawImpactFrame(world, time);
     g.setTransform(RS, 0, 0, RS, 0, 0);

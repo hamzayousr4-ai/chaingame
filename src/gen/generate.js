@@ -22,6 +22,8 @@ export const BIOMES = [
   { id: 'shaft', name: 'The Shaft', flow: 'U', len: [4, 4], tier: 3, branches: 0, pieces: true },
   { id: 'rampart', name: 'The Rampart', flow: 'R', len: [5, 5], tier: 4, branches: 1, outdoor: true, pieces: true },
   { id: 'hall', name: "The Keeper's Hall", flow: 'R', len: [4, 4], tier: 5, branches: 1, end: 'boss', pieces: true },
+  // the open world (handmade areas, not generated runs)
+  { id: 'forest', name: 'The Drowned Forest', flow: 'R', tier: 1, outdoor: true, pieces: true, chasm: true, world: true },
 ];
 
 // ---------- templates (each also mirrored, so a hand-made room has two faces) ----------
@@ -401,7 +403,7 @@ const LORE = {
   hall: ['The throne is empty. The chair is not the throne.', 'Hold the hall and you hold the keep. Hold the keep and it holds you.', 'The last Keeper\'s chain hangs over the door. Waiting.'],
 };
 
-function build(B, biomeIndex, runSeed, placed, rng) {
+function build(B, biomeIndex, runSeed, placed, rng, lenient = false) {
     const { g, W, H } = compose(placed, B);
     const G = new GridMap(W, H, (x, y) => g[y][x]);
     G.openBottom = !!B.chasm;
@@ -432,9 +434,10 @@ function build(B, biomeIndex, runSeed, placed, rng) {
     // purpose checks: a ring has to hang from something
     const bad = [];
     for (const r of info.rings.filter((q) => q.piece)) { let k = 1; while (k <= 12 && !G.solid(r.x, r.y - k)) k++; if (k > 12) bad.push(`ring at ${r.x},${r.y} hangs from nothing`); }
-    if (bad.length) return { problems: bad };
+    if (bad.length && !lenient) return { problems: bad };
     const v = validateLevel(G, info);
-    if (!v.ok) return { problems: v.problems, g, spawn: info.spawn };
+    if (!v.ok && !lenient) return { problems: v.problems, g, spawn: info.spawn };
+    if (lenient) info.problems = [...bad, ...(v.ok ? [] : v.problems)];
     const level = settle(toLevel(B, biomeIndex, runSeed, placed, g, W, H, G, marks, info, rng));
     level.join = joinInfo(placed, swap);
     return { level, g };
@@ -465,6 +468,22 @@ export function debugPieces(biomeId, ids) {
   });
   const r = build(B, bi, 'DBG', placed, rng);
   return { problems: r.problems || [], spawn: r.spawn, rows: (r.level ? r.level.grid.rows : r.g && r.g.map((q) => q.join(''))) };
+}
+
+// A handmade area of the open world: one authored map run through the same pipeline
+// as the generated levels (collision, rings, markers, decor, supports), the water
+// line as its hazard. Checks are reported, not fatal: the map is the design.
+export function buildArea(biomeId, def) {
+  const bi = BIOMES.findIndex((q) => q.id === biomeId), B = BIOMES[bi];
+  const t = parsePiece({ id: def.id, type: 'rest', biomes: [biomeId], piece: true, edges: { L: 'wall', R: 'wall' }, rows: def.rows });
+  const placed = [{ t, x: 0, y: 0, W: t.W, H: t.H, type: 'start', main: true, idx: 0, dIn: null, dOut: null }];
+  const r = build(B, bi, 'world', placed, new RNG(hashSeed(def.id)), true);
+  const L = r.level;
+  L.id = 'world:' + def.id; L.mode = 'explore'; L.world = true;
+  const M = placed[0].gy;                          // compose's margin above the map
+  if (def.water != null) L.voidY = (def.water + M) * TILE + 2;
+  L.checks = r.level ? (r.problems || []) : [];
+  return L;
 }
 
 export function generateBiome(runSeed, biomeIndex) {

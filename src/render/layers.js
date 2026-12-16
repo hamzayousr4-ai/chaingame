@@ -14,6 +14,9 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 // palettes per biome (cool moonlight outdoors; each interior has its own light)
 export const LOOKS = {
+  // the open world's first area: a backlit misty forest in one teal family
+  forest: { out: true, forest: true,
+    ramp: ['#0e3240', '#14303b', '#154a61', '#1d4f60', '#225861', '#286069', '#2c666c', '#2e6c79', '#36717d', '#407c82', '#4d898f', '#599997', '#63a39c', '#69aba0', '#83b69e', '#8bc8ab', '#c3e0af', '#d1f9cd', '#f0fdcd', '#fffddb'] },
   yard: { out: true, sky: ['#170f22', '#1d1429', '#241931', '#2c1f3a', '#352645', '#3e2d4f'], moon: '#d8ccdc', moonD: '#b2a3bd',
     far: '#2a2038', farL: '#3a2d4b', mid: '#211a2c', midL: '#2f263d', near: '#19131f', nearL: '#272030', fog: '#4b3f62', fg: '#0d0912', fgL: '#1a1422', win: '#6a5a7a' },
   bridge: { out: true, sky: ['#0f1220', '#131829', '#182033', '#1d273d', '#232f48', '#2a3752'], moon: '#d4d8e6', moonD: '#a7afc6',
@@ -62,7 +65,75 @@ export class Layers {
     if (this.art && this.art.man.vertical) this.buildVerticalArt();
     else if (this.art && this.art.man.back) this.buildIndoorArt();
     else if (this.art && this.look.out) this.buildOutdoorArt();
+    else if (this.look.forest) this.buildForest();
     else if (this.look.out) this.buildOutdoor(); else this.buildIndoor();
+  }
+
+  // ---------- the forest (drawn in code until its painted layers arrive) ----------
+  // Backlit: the sky glows warm near the top, every layer further back is lighter
+  // and closer to the fog, the trees are big simple shapes lit only along their
+  // upper edges, and fog pools at the foot of each layer.
+  buildForest() {
+    const R = this.look.ramp.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+    const rgb = (c) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+    const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const r = seeded(4242);
+    // the sky: a vertical ramp from pale glow to mid teal, a warm sun-haze high in the middle
+    const SW = FW + 64, sky = mk(SW, FH), sg = sky.getContext('2d'), id = sg.createImageData(SW, FH), D = id.data;
+    for (let y = 0; y < FH; y++) for (let x = 0; x < SW; x++) {
+      const glow = Math.max(0, 1 - Math.hypot((x - FW * 0.55) / (FW * 0.55), (y - FH * 0.12) / (FH * 0.7)));
+      const t = Math.min(1, 0.35 + glow * 0.75 - y / FH * 0.25);
+      const idx = 9 + t * 10, i0 = Math.floor(idx), f = idx - i0;
+      const c = f > BAYER[(y & 3) * 4 + (x & 3)] / 16 ? R[Math.min(19, i0 + 1)] : R[Math.min(19, i0)], k = (y * SW + x) * 4;
+      D[k] = c[0]; D[k + 1] = c[1]; D[k + 2] = c[2]; D[k + 3] = 255;
+    }
+    sg.putImageData(id, 0, 0);
+    this.sky = sky;
+    // a strip of trees: trunks rising off the top, canopies as clusters of soft round
+    // blobs, lit (one step lighter) only on their upper-left edges
+    const trees = (w, h, body, lit, fog, n, trunkW, canopy, seed) => {
+      const c = mk(w, h), g = c.getContext('2d'), rr = seeded(seed);
+      g.fillStyle = rgb(body);
+      for (let i = 0; i < n; i++) {
+        const x = (i + rr() * 0.6) * (w / n), tw = trunkW * (0.6 + rr() * 0.7), lean = (rr() - 0.5) * 0.15;
+        for (let y = 0; y < h; y++) { const xx = x + (h - y) * lean; g.fillRect(Math.round(xx - tw / 2), y, Math.round(tw), 1); }
+        // roots flaring at the foot
+        for (let k = 0; k < 6; k++) { const ry = h - k * 2; g.fillRect(Math.round(x - tw / 2 - (6 - k)), ry, Math.round(tw + (6 - k) * 2), 2); }
+        // the crown: many small lumps inside a loose, flattened mass (leafy, never a ball),
+        // a few branches reaching into it, its underside hanging in ragged tufts
+        const cy = h * (0.04 + rr() * 0.26), RX = trunkW * (3.2 + rr() * 2.6) * (canopy / 6), RY = RX * (0.45 + rr() * 0.2);
+        for (let k = 0; k < 3; k++) {
+          const ex = x + (rr() - 0.5) * RX * 1.4, len = 40;
+          for (let t = 0; t <= len; t++) { const px = x + (ex - x) * t / len, py = cy + RY * 0.9 + (1 - t / len) * RY * 1.2; g.fillRect(Math.round(px), Math.round(py), Math.max(1, Math.round(tw * 0.25)), 2); }
+        }
+        for (let b = 0; b < 46; b++) {
+          const a = rr() * Math.PI * 2, d = Math.sqrt(rr());
+          const bx = x + Math.cos(a) * RX * d, by = cy + Math.sin(a) * RY * d, br = RX * (0.12 + rr() * 0.16);
+          g.beginPath(); g.arc(Math.round(bx), Math.round(by), Math.max(1, Math.round(br)), 0, Math.PI * 2); g.fill();
+        }
+        for (let k = 0; k < 12; k++) { const tx = x + (rr() - 0.5) * RX * 1.6, tl = 3 + rr() * RY * 0.6; g.fillRect(Math.round(tx), Math.round(cy + RY * 0.7), 2, Math.round(tl)); }
+      }
+      // light the upper-left rims, then fog pooling at the foot
+      const im = g.getImageData(0, 0, w, h), d = im.data, op = (x, y) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] > 0;
+      const out = new Uint8ClampedArray(d);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (!d[i + 3]) continue;
+        let col = body;
+        if (!op(x, y - 2) || !op(x - 2, y - 1)) col = lit;
+        const fz = Math.max(0, (y - h * 0.55) / (h * 0.45));
+        col = mix(col, fog, Math.min(1, fz * fz * 0.9 + (BAYER[(y & 3) * 4 + (x & 3)] / 16 - 0.5) * 0.08));
+        out[i] = col[0]; out[i + 1] = col[1]; out[i + 2] = col[2]; out[i + 3] = 255;
+      }
+      im.data.set(out); g.putImageData(im, 0, 0);
+      return c;
+    };
+    this.strips = [
+      { c: trees(1280, 300, R[11], R[14], R[15], 14, 7, 5, 11), f: 0.1, art: true, drop: 40, rgb: R[15] },
+      { c: trees(1280, 320, R[7], R[11], R[12], 9, 11, 6, 22), f: 0.25, art: true, drop: 34, rgb: R[12] },
+      { c: trees(1280, 340, R[3], R[7], R[9], 6, 16, 7, 33), f: 0.45, art: true, drop: 30, rgb: R[9] },
+    ];
+    void r;
   }
 
   // ---------- outdoor ----------
@@ -317,7 +388,8 @@ export class Layers {
     if (this.back) {
       const B = this.back, w = B.c.width, f = 0.06;
       const ground = (this.groundY - cam.y) * 2, ref = FH * 0.7;
-      const oy = Math.round(ref + (ground - ref) * (0.35 + 0.65 * f) + 34 - B.c.height);
+      // (out of doors the painted sky is at infinity: pinned to the top of the view)
+      const oy = P.forest ? 0 : Math.round(ref + (ground - ref) * (0.35 + 0.65 * f) + 34 - B.c.height);
       g.fillStyle = `rgb(${B.top[0]},${B.top[1]},${B.top[2]})`; g.fillRect(0, 0, FW, Math.max(0, oy));
       g.fillStyle = `rgb(${B.bottom[0]},${B.bottom[1]},${B.bottom[2]})`; g.fillRect(0, oy + B.c.height, FW, FH);
       const ox = -Math.round(cam.x * f * 2), x0 = ((ox % w) + w) % w - w;
