@@ -52,7 +52,30 @@ for (const [k, src] of Object.entries(GEN)) {
 }
 import { drawText, textWidth } from './hud.js';
 import { PAL, heroPixels, gruntPixels, bladeFor } from './sprites.js';
-import { drawProp } from './assets.js';
+import { drawProp, HERO } from './assets.js';
+
+// Which painted frame the hero shows. Animations the sheets don't have yet borrow
+// the nearest one; run and sprint step with the feet (runPhase), the rest by time.
+const HERO_FALLBACK = {
+  wallSlide: ['wallSlide', 'fall'], climb: ['climb', 'wallSlide', 'rise'], wallKick: ['wallKick', 'rise'], roll: ['roll', 'land'],
+  swing: ['swing', 'apex'], zip: ['zip', 'apex'], slam: ['slam', 'fall'], slamWind: ['slamWind', 'land'],
+  throw: ['throw', 'idle'], hurt: ['hurt', 'skid'], slide: ['slide', 'land'], skid: ['skid', 'land'],
+};
+function heroFrame(hero) {
+  const names = HERO_FALLBACK[hero.anim] || [hero.anim, 'idle'];
+  let A = null;
+  for (const n of names) if (HERO.anims[n]) { A = HERO.anims[n]; break; }
+  if (!A) A = HERO.anims.idle;
+  if (!A) return null;
+  const n = A.frames.length;
+  let i;
+  if (hero.anim === 'run' || hero.anim === 'sprint') i = Math.floor((hero.runPhase / (Math.PI * 2)) * n) % n;
+  else if (hero.anim === 'roll' || hero.anim === 'slam') i = n - 1;
+  else { i = Math.floor(hero.animT * A.fps); i = A.loop ? i % n : Math.min(n - 1, i); }
+  const f = A.frames[(i + n) % n];
+  f.wall = A === HERO.anims.wallSlide || (A === HERO.anims.wallKick && i < 2);
+  return f;
+}
 import { fineChain, drawRingFine } from './fine.js';
 import { KEEPER_PAL, KEEPER_UPPER, KEEPER_HIP, KEEPER_CX } from './keeper.js';
 import { Scene } from './scene.js';
@@ -599,7 +622,7 @@ export class Renderer {
     const blink = hero.inv > 0 && !hero.dead && Math.floor(time * 14) % 2 === 0;
     // a short scarf end fluttering behind, drawn at full 2x detail
     const half = (v) => Math.round(v * RS) / RS;
-    for (let i = 1; i < 5; i++) {
+    for (let i = 1; i < 5 && !HERO.ready; i++) {
       const s = hero.scarf[i];
       g.fillStyle = i < 2 ? '#b8ada2' : i < 4 ? '#8f8478' : '#6a6058';
       g.fillRect(half(s.x), half(s.y), (i < 3 ? 2 : 1) / RS, 1 / RS);
@@ -616,13 +639,36 @@ export class Renderer {
       g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
       g.globalAlpha = 1;
     };
-    if (hero.trail.length) {
+    if (hero.trail.length && HERO.ready && heroFrame(hero)) {
+      const fr = heroFrame(hero);
+      hero.trail.forEach((t, i) => {
+        const L = t.f < 0, im = L ? fr.tl : fr.tr, ax = L ? fr.w - 1 - fr.ax : fr.ax;
+        g.globalAlpha = 0.1 + i * 0.07;
+        g.setTransform(1, 0, -t.lean * 0.6, 1, Math.round((t.x + cam.ox) * RS), Math.round((t.y + b.hh + cam.oy) * RS));
+        g.drawImage(im, -ax, -fr.h);
+      });
+      g.globalAlpha = 1; g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    } else if (hero.trail.length) {
       const spr = this.heroSprite(hero, 'trail');
       hero.trail.forEach((t, i) => draw(spr, t.x, t.y + b.hh, t.lean, 0.1 + i * 0.07));
     }
     if (blink) return;
-    const spr = this.heroSprite(hero, hero.hurtFlash > 0.15 ? 'white' : null);
-    draw(spr, b.x, b.y + b.hh, hero.lean, 1);
+    const fr = HERO.ready && heroFrame(hero);
+    if (fr) {
+      // the painted hero: frame anchored at the feet, mirrored for facing left
+      // wall poses are painted with the wall on the right: mirror by the wall's side
+      const wallPose = fr.wall;
+      const L = wallPose ? hero.lastWallDir < 0 : hero.facing < 0, k = hero.hurtFlash > 0.15 ? 'w' : '';
+      const im = fr[k + (L ? 'l' : 'r')], ax = wallPose ? (L ? 9 : fr.w - 10) : L ? fr.w - 1 - fr.ax : fr.ax;   // wall poses: the hand side touches the wall
+      g.globalAlpha = 1;
+      g.setTransform(sx, 0, -hero.lean * 0.6 * sy, sy, Math.round((b.x + cam.ox) * RS), Math.round((b.y + b.hh + cam.oy) * RS));
+      if (rot) { g.translate(0, -20); g.rotate(rot); g.translate(0, 20); }
+      g.drawImage(im, -ax, -fr.h);
+      g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
+    } else {
+      const spr = this.heroSprite(hero, hero.hurtFlash > 0.15 ? 'white' : null);
+      draw(spr, b.x, b.y + b.hh, hero.lean, 1);
+    }
     if (hero.fastFall) { for (let i = 0; i < 4; i++) { const k = (time * 30 + i * 7) % 14; this.hp(b.x - 6 + i * 4, b.y - 14 - k, '#d8e6e0', 0.5, 4); } }
     if (hero.launchGlow > 0) this.px(Math.round(b.x) - 1, Math.round(b.y) - 16, '#ffe9c4', 3, 1);
   }

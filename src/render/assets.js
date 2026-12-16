@@ -48,7 +48,33 @@ export function loadBiomeArt(biome) {
   }).catch(() => null);
 }
 export function onArt(cb) { waiting.add(cb); }
-export function preloadAll() { for (const b of ART_BIOMES) loadBiomeArt(b); loadProps(); loadPillars(); }
+export function preloadAll() { for (const b of ART_BIOMES) loadBiomeArt(b); loadProps(); loadPillars(); loadHero(); }
+
+// The hero's animations (tools/process_hero.py): one strip per animation, every
+// frame cut out with a mirrored copy and white (hit) and ghost (trail) tints.
+export const HERO = { ready: false, anims: {} };
+export function loadHero() {
+  if (HERO.ready || HERO.loading || typeof Image === 'undefined') return;
+  HERO.loading = true;
+  getJSON(BASE + 'hero/manifest.json').then(async (man) => {
+    await Promise.all(Object.entries(man.anims).map(([name, a]) => loadImg(BASE + 'hero/' + a.img).then((img) => {
+      const cut = (f, flip, tint) => {
+        const [x, y, w, h] = f, c = document.createElement('canvas'); c.width = w; c.height = h;
+        const g = c.getContext('2d');
+        if (flip) { g.translate(w, 0); g.scale(-1, 1); }
+        g.drawImage(img, x, y, w, h, 0, 0, w, h);
+        if (tint) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = tint; g.fillRect(0, 0, w, h); }
+        return c;
+      };
+      HERO.anims[name] = { fps: a.fps, loop: a.loop, frames: a.frames.map((f) => ({
+        w: f[2], h: f[3], ax: f[4],
+        r: cut(f, false), l: cut(f, true), wr: cut(f, false, '#ffffff'), wl: cut(f, true, '#ffffff'),
+        tr: cut(f, false, 'rgba(143,127,150,0.85)'), tl: cut(f, true, 'rgba(143,127,150,0.85)'),
+      })) };
+    })));
+    HERO.ready = true;
+  }).catch(() => { HERO.loading = false; });
+}
 
 // Props (one sheet, used in every biome): crate, cage, lantern, banner, shrine,
 // statue, relic icons, candles, pipe, exit archway, tablet.
