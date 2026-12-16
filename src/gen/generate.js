@@ -482,6 +482,9 @@ export function buildArea(biomeId, def) {
   L.id = 'world:' + def.id; L.mode = 'explore'; L.world = true;
   const M = placed[0].gy;                          // compose's margin above the map
   if (def.water != null) L.voidY = (def.water + M) * TILE + 2;
+  // the trees (drawn as bark, not earth) and the foreground pieces, in level px
+  L.trunks = (def.trunks || []).map(([x0, y0, x1, y1]) => ({ x: (x0 + M) * TILE, y: (y0 + M) * TILE, w: (x1 - x0 + 1) * TILE, h: (y1 - y0 + 1) * TILE }));
+  L.fgSprites = (def.fg || []).map(([kind, x, y, flip]) => ({ kind, x: (x + M) * TILE + 4, y: (y + M) * TILE, flip }));
   L.checks = r.level ? (r.problems || []) : [];
   return L;
 }

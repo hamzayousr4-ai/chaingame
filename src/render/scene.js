@@ -11,7 +11,7 @@
 import { BACKDROP, BACKDROP_W, BACKDROP_H } from './backdrop-data.js';
 import { Layers, LOOKS } from './layers.js';
 import { drawTerrainSteps } from './terrain.js';
-import { onArt, preloadAll, drawProp, PROPS, PILLARS } from './assets.js';
+import { onArt, preloadAll, drawProp, PROPS, PILLARS, ART } from './assets.js';
 import { fineChain, F as FP, IRON } from './fine.js';
 
 export const VW = 320, VH = 180;   // the view, in world units
@@ -671,8 +671,9 @@ export class Scene {
   }
 
   drawFront(g, world, t, cam, RS) {
-    // motes drifting in the moonlight (screen space, parallax-free)
+    // motes drifting in the moonlight (screen space, parallax-free; the open world has its own)
     g.setTransform(RS, 0, 0, RS, 0, 0);
+    if (world.level.world) this.motes = [];
     if (!this.motes) {
       const r = seeded(77);
       this.motes = Array.from({ length: 22 }, () => ({ x: r() * VW, y: r() * VH, s: 2 + r() * 6, p: r() * 10 }));
@@ -715,6 +716,17 @@ export class Scene {
       const fx = Math.max(0, Math.floor(cam.x) - 2), fy = Math.max(0, Math.floor(cam.y) - 2);
       const fw = Math.min(L.w - fx, VW + 6), fh = Math.min(L.h - fy, VH + 6);
       if (fw > 0 && fh > 0) g.drawImage(this.fgArch, fx * 2, fy * 2, fw * 2, fh * 2, fx, fy, fw, fh);
+    }
+    // the open world's foreground pieces: dark reeds, ferns, posts in front of the play
+    const art = ART[L.biome];
+    if (L.fgSprites && art && art.man.fg) {
+      for (const f of L.fgSprites) {
+        const e = art.man.fg[f.kind], im = e && art.img[e.img];
+        if (!im || !vis(f.x, f.y, 80)) continue;
+        const w = e.w / 2, h = e.h / 2, x = Math.round((f.x - w / 2) * 2) / 2, y = Math.round((f.y - h + 1) * 2) / 2;
+        if (!f.flip) g.drawImage(im, x, y, w, h);
+        else { g.save(); g.translate(x + w, y); g.scale(-1, 1); g.drawImage(im, 0, 0, w, h); g.restore(); }
+      }
     }
     if (this.layers) { this.layers.drawFront(g, cam, t); g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS); }
   }

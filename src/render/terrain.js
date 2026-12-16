@@ -136,7 +136,31 @@ export function* drawTerrainSteps(canvas, L) {
   const WX = WEATHER[L.biome] || WEATHER.rampart;
 
   // ---- 1. the body material, per fine pixel ----
+  // ---- trees: cells that belong to a trunk are drawn as bark, not earth ----
+  const trunkOf = new Int16Array(W * H).fill(-1);
+  const TR = (L.trunks || []).map((t, k) => ({ k, cx0: Math.round(t.x / 8), cy0: Math.round(t.y / 8), cw: Math.round(t.w / 8), ch: Math.round(t.h / 8) }));
+  for (const t of TR) for (let y = t.cy0; y < t.cy0 + t.ch && y < H; y++) for (let x = t.cx0; x < t.cx0 + t.cw && x < W; x++) if (x >= 0 && y >= 0) trunkOf[y * W + x] = t.k;
+  const BARK = hx('#102a33', '#14303b', '#1a3f4a', '#1d4f60', '#225861', '#2c666c', '#407c82');
+  // bark: long fibres running up the trunk, darker grooves between them, the odd knot,
+  // moss on the shaded side, light along the left rim (the light is behind and above)
+  const bark = (X, Y, t) => {
+    const x0 = t.cx0 * C, wpx = t.cw * C, u = (X - x0) / wpx;
+    const fib = vnoise(X / 2.4, Y / 22, s0 + 61 + t.k * 7) * 0.65 + vnoise(X / 6, Y / 60, s0 + 62 + t.k) * 0.35;
+    let i = 1 + Math.floor(fib * 3.2);
+    const groove = Math.abs(vnoise(X / 4.5, Y / 50, s0 + 63 + t.k) - 0.5);
+    if (groove < 0.05) i = 0;
+    else if (groove < 0.09) i = Math.max(0, i - 1);
+    const kn = voro(X, Y * 0.5, 22, s0 + 64 + t.k);
+    if (h2(kn.id, 3, s0 + 65) < 0.12 && kn.d1 < 3) i = kn.d1 < 1.6 ? 0 : 1;           // a knot
+    if (u < 0.08) i = Math.min(6, i + 2); else if (u < 0.16) i = Math.min(6, i + 1);  // lit rim
+    if (u > 0.82) i = Math.max(0, i - 1);                                              // shaded side
+    let c = BARK[Math.min(6, i)];
+    if (u > 0.55 && vnoise(X / 7, Y / 9, s0 + 66 + t.k) > 0.62) c = mixc(c, [44, 102, 108], 0.55);   // moss
+    return c;
+  };
+  const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const body = (X, Y) => {
+    if (TR.length) { const k = trunkOf[Math.floor(Y / C) * W + Math.floor(X / C)]; if (k >= 0) return bark(X, Y, TR[k]); }
     switch (M.body) {
       case 'earth': {
         const v = voro(X, Y, 8, s0);
@@ -533,6 +557,28 @@ export function* drawTerrainSteps(canvas, L) {
       }
     }
   }
+  // where a trunk stands on the ground its roots flare out over it
+  for (const t of TR) {
+    const by = t.cy0 + t.ch;                                 // first row under the trunk
+    const left = t.cx0 * C, right = (t.cx0 + t.cw) * C, gy = by * C;
+    for (const [side, x0] of [[-1, left], [1, right - 1]]) {
+      const gc = at(side < 0 ? t.cx0 - 1 : t.cx0 + t.cw, by - 1), floorBelow = solidC(side < 0 ? t.cx0 - 1 : t.cx0 + t.cw, by);
+      // only onto open ground beside the trunk's foot
+      let footY = -1;
+      for (let yy = Math.min(H - 1, t.cy0 + t.ch - 1); yy > t.cy0; yy--) { const cx = side < 0 ? t.cx0 - 1 : t.cx0 + t.cw; if (solidC(cx, yy + 1) && !solidC(cx, yy)) { footY = (yy + 1) * C; break; } }
+      void gc; void floorBelow;
+      if (footY < 0) continue;
+      const F = 14 + Math.floor(h2(t.k, side + 2, s0 + 67) * 10), HH = 18 + Math.floor(h2(t.k, side + 5, s0 + 68) * 14);
+      for (let i = 0; i < F; i++) {
+        const X = x0 + side * (i + 1), hgt = Math.round(HH * Math.pow(1 - i / F, 2.2));
+        for (let k = 0; k < hgt; k++) {
+          const Y = footY - 1 - k;
+          if (X < 0 || X >= CW || Y < 0 || D[(Y * CW + X) * 4 + 3]) continue;
+          set(X, Y, shade(bark(X, Y, t), 0.85 + 0.15 * (k / Math.max(1, hgt))));
+        }
+      }
+    }
+  }
   if (M0.smooth || geo) yield* underground();
   g.putImageData(img, 0, 0);
 
@@ -744,6 +790,23 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
         if (px + e.w > b - 4) continue;
         put(e, px, top - e.h + (list === E.bush ? 3 : 4), h2(px, 9, s0) < 0.5);
       }
+    }
+  }
+  // a trunk that ends in view wears a crown: the leafy branches, lit for the playfield
+  if (art.man.fg && L.trunks) {
+    const crown = (name) => {
+      const e = art.man.fg[name], im = I[e.img];
+      if (!im._lit) { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const cg = c.getContext('2d'); cg.drawImage(im, 0, 0); cg.globalCompositeOperation = 'source-atop'; cg.fillStyle = 'rgba(64,124,130,0.45)'; cg.fillRect(0, 0, c.width, c.height); im._lit = c; }
+      return { e, im: im._lit };
+    };
+    for (const t of L.trunks) {
+      const cx0 = Math.round(t.x / 8), cy0 = Math.round(t.y / 8), cw = Math.round(t.w / 8);
+      if (cy0 <= 4) continue;                                    // runs off the top: no crown to see
+      const top = cy0 * C, l = cx0 * C, r = (cx0 + cw) * C;
+      const A = crown('branch_a'), B = crown('branch_b');
+      g.drawImage(A.im, l - A.e.w + 10, top - 6);
+      g.save(); g.translate(r - 10 + B.e.w, top - 10); g.scale(-1, 1); g.drawImage(B.im, 0, 0); g.restore();
+      g.drawImage(B.im, l + (r - l) / 2 - B.e.w / 2, top - B.e.h + 8);
     }
   }
   if (smooth) {

@@ -167,5 +167,57 @@
     "band": 2
    }
   ]
+ },
+ "fg": {
+  "trunk_a": {
+   "img": "fg_trunk_a.png",
+   "w": 70,
+   "h": 96
+  },
+  "trunk_b": {
+   "img": "fg_trunk_b.png",
+   "w": 64,
+   "h": 96
+  },
+  "branch_a": {
+   "img": "fg_branch_a.png",
+   "w": 52,
+   "h": 43
+  },
+  "branch_b": {
+   "img": "fg_branch_b.png",
+   "w": 48,
+   "h": 40
+  },
+  "reeds_a": {
+   "img": "fg_reeds_a.png",
+   "w": 50,
+   "h": 36
+  },
+  "fern": {
+   "img": "fg_fern.png",
+   "w": 58,
+   "h": 56
+  },
+  "reeds_b": {
+   "img": "fg_reeds_b.png",
+   "w": 55,
+   "h": 39
+  },
+  "reeds_c": {
+   "img": "fg_reeds_c.png",
+   "w": 36,
+   "h": 33
+  },
+  "post": {
+   "img": "fg_post.png",
+   "w": 29,
+   "h": 46
+  }
+ },
+ "bark": {
+  "img": "bark.png",
+  "w": 11,
+  "h": 46
  }
 }
