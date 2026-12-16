@@ -56,6 +56,36 @@ export const DEFAULTS = {
   yankCooldown: 0.35,
 };
 
+// ---- chain heads (the open world): chosen at the start, each with its own strengths.
+// cfg: multipliers on the defaults above. cut: slice damage; knock: how far a hit throws;
+// hooksEnemies: whether a thrown head catches enemies (the Mauler smashes them instead);
+// slam: the hero's slam shockwave. None is better overall: each trades one thing for another.
+export const HEADS = {
+  scythe: {
+    name: 'Scythe', line: 'A curved blade. Quick to throw, quick to return; cuts on fast swings.',
+    pros: ['Fastest throws and recovery', 'Cuts', 'Hooks anything'], cons: ['Lighter knockback', 'Average swings'],
+    cfg: { launchSpeed: 1.08, throwCooldown: 0.75, retractSpeed: 1.15 }, cut: 1, knock: 1, hooksEnemies: true, slam: 1,
+  },
+  hook: {
+    name: 'Hook', line: 'An iron hook that never slips. Grab, drag and throw.',
+    pros: ['Strongest swings', 'Drags enemies easily', 'Harder yanks and throws'], cons: ['Barely cuts'],
+    cfg: { chainWeight: 0.86, swingForce: 1.22, yankStrength: 1.28, hookedLightness: 1.5, launchSpeed: 1.06 },
+    cut: 0.3, knock: 0.8, hooksEnemies: true, slam: 1,
+  },
+  mauler: {
+    name: 'Iron Mauler', line: 'A spiked iron ball. Slow and heavy; crushes and sends enemies flying.',
+    pros: ['Crushing hits', 'Huge knockback', 'Bigger slam'], cons: ['Slow throw', 'Weaker swings', "Can't hook enemies"],
+    cfg: { chainWeight: 2.2, launchSpeed: 0.78, retractSpeed: 0.8, swingForce: 0.85, sliceThreshold: 0.6 },
+    cut: 1.45, knock: 1.8, hooksEnemies: false, slam: 1.5,
+  },
+};
+export function applyHead(id) {
+  const keys = new Set(Object.values(HEADS).flatMap((h) => Object.keys(h.cfg)));
+  for (const k of keys) CFG[k] = DEFAULTS[k];
+  const H = HEADS[id] || HEADS.scythe;
+  for (const [k, m] of Object.entries(H.cfg)) CFG[k] = DEFAULTS[k] * m;
+}
+
 const KEY = 'chaingame.tuning.v2';
 
 export const CFG = { ...DEFAULTS };

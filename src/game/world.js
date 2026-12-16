@@ -1,6 +1,6 @@
 // The world owns every entity and runs one fixed physics step.
 // Combat rules live here: damage = impact speed, spikes, dives, enemy attacks.
-import { CFG } from './config.js';
+import { CFG, applyHead } from './config.js';
 import { buildArena } from './levels/arena.js';
 import { buildKeep } from './levels/keep.js';
 import { KeepDirector } from './director.js';
@@ -103,6 +103,10 @@ export class World {
     this.timeScale = 1;
     this.slowmo = { k: 0, budget: CFG.slowmoMax, linger: 0, active: false };
     this.abilities = { tether: true };
+    // the chain's head: chosen at the start in the open world, the Scythe elsewhere
+    this.head = 'scythe';
+    try { if (this.mode === 'explore') this.head = localStorage.getItem('chaingame.head') || 'scythe'; } catch (e) { /* ignore */ }
+    applyHead(this.head);
     // abilities earned in the open world are kept between sessions
     try { Object.assign(this.abilities, JSON.parse(localStorage.getItem('chaingame.abilities') || '{}')); } catch (e) { /* storage unavailable */ }
     this.pickups = [];

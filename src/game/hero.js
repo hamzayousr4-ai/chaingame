@@ -1,7 +1,7 @@
 // The hero: run, jump, aim. All attacking is done by the chain.
 import { Body } from '../physics/body.js';
 import { moveBody } from '../physics/collide.js';
-import { CFG } from './config.js';
+import { CFG, HEADS } from './config.js';
 import { approach, clamp, norm, angleDiff } from '../core/math.js';
 import { sfx } from '../core/audio.js';
 
@@ -374,10 +374,11 @@ export class Hero {
     for (const e of w.enemies) {
       if (e.dead) continue;
       const dx = e.body.x - b.x, dy = e.body.y - b.y;
-      if (Math.abs(dx) > 44 || Math.abs(dy) > 26) continue;
+      const SL = (HEADS[w.head] || HEADS.scythe).slam;
+      if (Math.abs(dx) > 44 * SL || Math.abs(dy) > 26 * SL) continue;
       const dir = Math.sign(dx) || 1;
-      e.body.vx = dir * 170; e.body.vy = -260; e.stun = Math.max(e.stun || 0, 0.8);
-      w.damage(e, 12, e.body.x, e.body.y + e.body.hh, dir, -1, 'slam', { speed: CFG.slamSpeed, source: 'hero', moverMass: b.mass });
+      e.body.vx = dir * 170 * SL; e.body.vy = -260 * SL; e.stun = Math.max(e.stun || 0, 0.8 * SL);
+      w.damage(e, 12 * SL, e.body.x, e.body.y + e.body.hh, dir, -1, 'slam', { speed: CFG.slamSpeed, source: 'hero', moverMass: b.mass });
     }
     w.events.push({ t: w.time, type: 'hero', kind: 'slam', x: Math.round(b.x), y: Math.round(b.y) });
   }

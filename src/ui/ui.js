@@ -1,3 +1,4 @@
+import { HEADS } from '../game/config.js';
 // Menus (DOM, kept quiet): title, pause, controls, game over, and the hidden
 // tuning panel. The in-game HUD is drawn in pixels by render/hud.js.
 import { CFG, DEFAULTS, saveTuning, resetTuning } from '../game/config.js';
@@ -55,6 +56,18 @@ export class UI {
         <div class="menu t-modes"><button data-a="explore">Explore (new world)</button><button data-a="resetworld">Reset progress</button><button data-a="classic">Classic keep</button><button data-a="endless" class="t-endless">Endless waves</button></div>
         <div class="t-hint">Esc / Start: controls</div>
       </div>
+      <div class="heads screen hidden">
+        <div class="h-title">Choose your chain's head</div>
+        <div class="h-sub">each is strongest at something different. more are found in the world.</div>
+        <div class="menu h-cards">${Object.entries(HEADS).map(([id, H]) => `
+          <button data-a="head:${id}" class="h-card">
+            <span class="h-name">${H.name}</span>
+            <span class="h-line">${H.line}</span>
+            <span class="h-pros">${H.pros.map((x) => '+ ' + x).join('<br>')}</span>
+            <span class="h-cons">${H.cons.map((x) => '- ' + x).join('<br>')}</span>
+          </button>`).join('')}</div>
+        <div class="menu"><button data-a="title">Back</button></div>
+      </div>
       <div class="pause screen hidden">
         <div class="p-title">Paused</div>
         <div class="menu">
@@ -79,6 +92,7 @@ export class UI {
         <div class="t-msg"></div>
       </div>`;
     this.title = root.querySelector('.title');
+    this.heads = root.querySelector('.heads');
     this.pause = root.querySelector('.pause');
     this.over = root.querySelector('.over');
     this.tuning = root.querySelector('.tuning');
@@ -98,10 +112,19 @@ export class UI {
     if (a === 'title') this.actions.title();
     if (a === 'endless') { if (this.endlessOpen) this.actions.start('arena'); }
     if (a === 'classic') this.actions.start('keep');
-    if (a === 'explore') this.actions.start('forest');
+    if (a === 'explore') {
+      // the first time into the open world, you choose the chain's head
+      let head = null; try { head = localStorage.getItem('chaingame.head'); } catch (e) { /* ignore */ }
+      if (head) this.actions.start('forest'); else this.setScreen('heads');
+    }
+    if (a && a.startsWith('head:')) {
+      try { localStorage.setItem('chaingame.head', a.slice(5)); } catch (e) { /* ignore */ }
+      this.setScreen('title');
+      this.actions.start('forest');
+    }
     if (a === 'resetworld') {
       // forget the open world's saves: resting stones, abilities, beaten creatures
-      try { for (const k of Object.keys(localStorage)) if (k.startsWith('chaingame.world.') || k.startsWith('chaingame.beaten.') || k === 'chaingame.abilities') localStorage.removeItem(k); } catch (e) { /* ignore */ }
+      try { for (const k of Object.keys(localStorage)) if (k.startsWith('chaingame.world.') || k.startsWith('chaingame.beaten.') || k === 'chaingame.abilities' || k === 'chaingame.head') localStorage.removeItem(k); } catch (e) { /* ignore */ }
       location.reload();
     }
     if (a === 'restart') this.actions.restart();
@@ -142,6 +165,7 @@ export class UI {
     this.title.classList.toggle('hidden', name !== 'title');
     this.pause.classList.toggle('hidden', name !== 'pause');
     this.over.classList.toggle('hidden', name !== 'over');
+    this.heads.classList.toggle('hidden', name !== 'heads');
     if (name !== 'pause') this.controls.classList.add('hidden');
     this.root.classList.toggle('interactive', name !== 'none');
   }

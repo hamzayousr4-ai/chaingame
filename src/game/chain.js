@@ -21,7 +21,7 @@
 //    As the rope goes taut the links are pulled onto the exact rope path so
 //    what you see is what the physics is doing.
 
-import { CFG } from './config.js';
+import { CFG, HEADS } from './config.js';
 import { Body } from '../physics/body.js';
 import { moveBody, raycast, pointInBoxes, segCircle } from '../physics/collide.js';
 import { norm, cross, clamp, smoothstep, angleDiff } from '../core/math.js';
@@ -689,6 +689,18 @@ export class Chain {
         if (!(hb.x < eb.x + eb.w && hb.x + hb.w > eb.x && hb.y < eb.y + eb.h && hb.y + hb.h > eb.y)) continue;
         const rvx = h.vx - e.body.vx, rvy = h.vy - e.body.vy;
         const rel = Math.hypot(rvx, rvy);
+        const HD = HEADS[w.head] || HEADS.scythe;
+        if (st === 'out' && this.flight && !HD.hooksEnemies) {
+          // the Mauler doesn't bite: a thrown ball smashes into them and bounces off
+          e.sliceCD = 0.2;
+          const d = norm(rvx, rvy), imp = h.mass * rel * 0.5 * HD.knock;
+          e.body.vx += d.x * imp * e.body.invMass; e.body.vy += d.y * imp * e.body.invMass - 60 * e.body.invMass;
+          e.flung = true; e.stun = Math.max(e.stun, 0.5);
+          w.damage(e, 6 + rel * 0.012 * HD.cut, h.x, h.y, d.x, d.y, 'smash', { speed: rel, source: 'chain', moverMass: h.mass });
+          w.camera.shake(0.18); w.hitstop.add(0.04 * CFG.hitStop);
+          h.vx *= -0.3; h.vy *= -0.3; this.flight = false;
+          continue;
+        }
         if (st === 'out' && this.flight) {
           // thrown straight: bite in and connect, with a small stab
           e.sliceCD = 0.12;
@@ -716,16 +728,16 @@ export class Chain {
             continue;
           }
           const mul = (st === 'retract' ? 0.5 : 1) * guard;
-          const dmg = (rel - CFG.sliceThreshold) * CFG.sliceDamage * mul;
-          const imp = h.mass * rel * 0.6 * (st === 'retract' ? 0.5 : 1);
+          const dmg = (rel - CFG.sliceThreshold) * CFG.sliceDamage * mul * HD.cut;
+          const imp = h.mass * rel * 0.6 * (st === 'retract' ? 0.5 : 1) * HD.knock;
           e.body.vx += d.x * imp * e.body.invMass;
           e.body.vy += d.y * imp * e.body.invMass - 40 * e.body.invMass;
           if (imp * e.body.invMass > 150) { e.flung = true; e.stun = Math.max(e.stun, 0.35); }
           e.sliceCD = 0.12;
           w.damage(e, dmg, h.x, h.y, d.x, d.y, 'slice', { speed: rel, source: 'chain', moverMass: h.mass });
           h.vx *= 0.82; h.vy *= 0.82;
-          if (!e.dead && st === 'out' && rel < CFG.sliceThreshold * 2.2) { this.hook(e); return; }
-        } else if (st === 'out') { this.hook(e); return; }
+          if (!e.dead && st === 'out' && HD.hooksEnemies && rel < CFG.sliceThreshold * 2.2) { this.hook(e); return; }
+        } else if (st === 'out' && HD.hooksEnemies) { this.hook(e); return; }
       }
       if (st === 'out') {
         for (const r of w.rings) {

@@ -821,13 +821,54 @@ export class Renderer {
     // scythe head
     const h = chain.head;
     const ang = Math.atan2(h.y - ly[1], h.x - lx[1]);
-    const spr = bladeFor(ang, chain.bladeFlip);
     const rk = chain.recoilKick || { x: 0, y: 0 };
-    this.g.drawImage(spr, Math.round((h.x - 20 + rk.x) * 2) / 2, Math.round((h.y - 20 + rk.y) * 2) / 2, 40, 40);
+    const head = this.world.head || 'scythe';
+    if (head === 'scythe') {
+      const spr = bladeFor(ang, chain.bladeFlip);
+      this.g.drawImage(spr, Math.round((h.x - 20 + rk.x) * 2) / 2, Math.round((h.y - 20 + rk.y) * 2) / 2, 40, 40);
+    } else this.drawHead(head, h.x + rk.x, h.y + rk.y, ang, chain.bladeFlip);
     if (chain.state === 'tetherOut' || chain.state === 'tethered') {
       const t = chain.b.kind === 'free' ? chain.tail : null;
       if (t) { this.hp(t.x - 1, t.y - 1, PAL.iron, 4, 4); this.hp(t.x - 1, t.y - 1, PAL.ironL, 2, 1); this.hp(t.x - 0.5, t.y - 0.5, '#1a141e', 2, 2); }
     }
+  }
+
+  // the Hook and the Iron Mauler at the chain's end (fine pixels, turned to the chain)
+  drawHead(kind, x, y, ang, flip) {
+    const g = this.g, cam = this.world.camera;
+    g.save();
+    g.setTransform(1, 0, 0, 1, Math.round((x + this.world.camera.ox) * RS), Math.round((y + cam.oy) * RS));
+    const P = (px, py, c, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(px, py, w, h); };
+    if (kind === 'hook') {
+      g.rotate(ang); if (flip < 0) g.scale(1, -1);
+      // eye and shank along the chain, then the bend and the point with its barb
+      for (let i = -9; i <= 2; i++) { P(i, -1, '#5e5862'); P(i, 0, '#a7a0a8'); P(i, -2, '#3a353e'); }
+      P(-11, -3, '#a7a0a8', 2, 5); P(-12, -2, '#3a353e', 1, 3);      // the eye
+      for (let a = 0; a <= 12; a++) {
+        const q = -Math.PI / 2 + (a / 12) * Math.PI, r = 6;
+        const px = Math.round(2 + Math.cos(q) * r), py = Math.round(5 + Math.sin(q) * r);
+        P(px, py - 1, '#d9d3da'); P(px, py, '#8d8790'); P(px - 1, py, '#3a353e');
+      }
+      for (let i = 0; i < 6; i++) P(2 - i, 11 - Math.floor(i * 0.7), i < 2 ? '#f0ecf2' : '#a7a0a8');   // the point, curling back
+      P(-3, 8, '#d9d3da'); P(-2, 9, '#8d8790');                        // barb
+    } else {
+      // the Iron Mauler: a spiked iron ball, turning as it goes
+      g.rotate(this.world.time * 6 * (flip || 1));
+      const R = 7;
+      for (let k = 0; k < 8; k++) {
+        const q = (k / 8) * Math.PI * 2, c = Math.cos(q), s2 = Math.sin(q);
+        for (let i = R - 1; i < R + 5; i++) P(Math.round(c * i), Math.round(s2 * i), i > R + 2 ? '#d8d2c8' : '#8a8680');
+        P(Math.round(c * (R + 5)), Math.round(s2 * (R + 5)), '#f4f0e6');
+      }
+      for (let py = -R; py <= R; py++) for (let px = -R; px <= R; px++) {
+        const d = px * px + py * py; if (d > R * R) continue;
+        const lit = (-px - py) / (R * 1.4);
+        P(px, py, d > (R - 1) * (R - 1) ? '#1c1a20' : lit > 0.45 ? '#8a8692' : lit > 0 ? '#55515c' : '#34313a');
+      }
+      P(-3, -4, '#d8d4de', 2, 1); P(-4, -3, '#b8b4c0');                // a glint
+    }
+    g.restore();
+    g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
   }
 
   drawParticles(world) {

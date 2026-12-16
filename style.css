@@ -48,3 +48,15 @@ body { font-family: 'Silkscreen', ui-monospace, Menlo, monospace; color: var(--i
 .title .t-modes { margin-top: 14px; }
 .title .t-modes button.locked { opacity: 0.45; cursor: default; }
 .over .menu { display: flex; gap: 10px; justify-content: center; }
+
+.heads { background: rgba(8,20,22,.82); }
+.h-title { font-size: clamp(16px, 2.4vw, 30px); letter-spacing: .2em; }
+.h-sub { color: var(--dim); font-size: 10px; letter-spacing: .2em; margin-top: 8px; }
+.h-cards { flex-direction: row; gap: 14px; margin-top: 20px; }
+.menu button.h-card { display: flex; flex-direction: column; gap: 8px; width: min(26vw, 230px); padding: 14px; text-align: left; border: 1px solid rgba(200,230,220,.18); background: rgba(14,36,38,.6); opacity: .85; }
+.menu button.h-card:hover { border-color: rgba(220,245,235,.6); background: rgba(24,56,56,.75); opacity: 1; }
+.menu button.h-card:hover::before { content: none; }
+.h-name { font-size: 13px; letter-spacing: .2em; color: #f0f8f4; }
+.h-line { font-size: 9px; line-height: 1.5; letter-spacing: .06em; color: #b8d0c8; }
+.h-pros { font-size: 9px; line-height: 1.6; color: #9ed4b4; letter-spacing: .06em; }
+.h-cons { font-size: 9px; line-height: 1.6; color: #d8a0a0; letter-spacing: .06em; }
