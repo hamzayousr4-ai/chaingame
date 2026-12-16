@@ -168,7 +168,17 @@ export class World {
   rebuildSolids() {
     const live = [...this.baseSolids, ...this.gates.filter((g) => g.closed), ...this.breakables.filter((b) => !b.broken)];
     this.staticSolids = live;
-    this.wrapSolids = live.filter((s) => s.mat !== 'bound');
+    // in the open world a branch ('ledge') is drawn as a log about twice as deep as its
+    // walking surface: the chain wraps and drapes over the log you see, not the thin
+    // box you stand on (one grown copy per ledge, kept so wrap pivots stay valid)
+    this._chainBox = this._chainBox || new WeakMap();
+    const deep = this.level && this.level.world;
+    this.wrapSolids = live.filter((s) => s.mat !== 'bound').map((s) => {
+      if (!deep || s.mat !== 'ledge') return s;
+      let g = this._chainBox.get(s);
+      if (!g) { g = { ...s, h: s.h + 8, src: s }; this._chainBox.set(s, g); }
+      return g;
+    });
     // grown by the chain end's half-size, so the aim tick only shows when a throw really clears
     this.aimSolids = live.map((s) => ({ x: s.x - 2, y: s.y - 2, w: s.w + 4, h: s.h + 4 }));
     if (this.chain && this.chain.pivots.length) this.chain.pivots = this.chain.pivots.filter((p) => !p.box || this.wrapSolids.includes(p.box));

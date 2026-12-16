@@ -390,6 +390,7 @@ export class Chain {
       if (this.state === 'out' && this.age > 0.06) this.retract();
       else if (this.state === 'hooked') this.release();
     }
+    if (!held.reel) this.zipT = 0;
     if (input.pressed.reel && (this.state === 'tethered' || this.state === 'tetherOut')) this.endTether();
     if (held.reel) {
       if (this.state === 'hooked') {
@@ -400,8 +401,11 @@ export class Chain {
         // can't reel past a corner the chain is wrapped on
         const hh = hero.hand(), pv = this.heroPivot();
         const minLen = this.pivots.length ? this.pathLen - Math.hypot(hh.x - pv.x, hh.y - pv.y) + 14 : 14;
-        // zip: reeling to an anchor in the air is fast
-        this.len = Math.max(minLen, this.len - CFG.reelSpeed * (zip ? 2 : 1) * dt);
+        // zip: reeling to an anchor in the air is fast, and gets faster as it goes
+        this.zipT = zip ? (this.zipT || 0) + dt : 0;
+        const zipK = zip ? 2 + 2.2 * Math.min(1, this.zipT / 0.22) : 1;
+        this.len = Math.max(minLen, this.len - CFG.reelSpeed * zipK * dt);
+        if (zip && this.zipT > 0.08 && Math.random() < dt * 40) this.world.particles.dust(hb.x, hb.y, 1, 30);
         if (anchored && before > this.len && this.pathLen >= before * 0.97) {
           // shorter radius, same angular momentum: reeling in mid-swing speeds you up
           const p = this.heroPivot();
@@ -414,9 +418,10 @@ export class Chain {
         if (anchored && this.len <= 20 && this.pivots.length === 0) {
           // arrive at the anchor: vault up and over it
           this.release();
-          hb.vy = Math.min(hb.vy, -300);
+          hb.vy = Math.min(hb.vy, -340);
           const sp = Math.hypot(hb.vx, hb.vy);
-          if (sp > 380) { hb.vx *= 380 / sp; hb.vy *= 380 / sp; }
+          if (sp > 430) { hb.vx *= 430 / sp; hb.vy *= 430 / sp; }
+          this.zipT = 0; hero.launchGlow = 0.3;
           this.world.particles.sparks(hb.x, hb.y - 6, 0, -1, 6, 160);
           sfx.yank(true);
           hero.squash = -0.18;
@@ -542,6 +547,11 @@ export class Chain {
     if (taut && !this.wasTaut && sep > 160 && st !== 'stowed' && st !== 'retract') {
       sfx.taut(sep);
       this.world.camera.shake(Math.min(0.25, sep / 2400));
+      // a heavy chain jerking taut: a ripple down it, a kick of the view along the
+      // rope, and on a hard snap a beat of hit-stop
+      this.snapT = 0.2; this.snapAmp = Math.min(5, 1.5 + sep / 160);
+      { const pv = this.heroPivot(), hh = this.world.hero.hand(), d = norm(pv.x - hh.x, pv.y - hh.y); this.world.camera.kick(d.x, d.y, Math.min(2, sep / 300)); }
+      if (sep > 380) this.world.hitstop.add(0.025 * CFG.hitStop);
       const pv = this.heroPivot();
       if (sep > 300) this.world.particles.sparks(pv.x, pv.y, 0, -1, 3, 100);
     }
@@ -733,15 +743,16 @@ export class Chain {
     const n = LINKS;
     const lx = this.lx, ly = this.ly, ox = this.ox, oy = this.oy;
     const A = pts[0], B = pts[pts.length - 1];
-    const g = CFG.gravity * (0.6 + 0.4 * Math.min(2, CFG.chainWeight)) * dt * dt;
+    // heavy iron: slack links fall hard and settle slowly, without floating
+    const g = CFG.gravity * (0.95 + 0.55 * Math.min(2, CFG.chainWeight)) * dt * dt;
     for (let i = 1; i < n - 1; i++) {
-      const vx = (lx[i] - ox[i]) * 0.985, vy = (ly[i] - oy[i]) * 0.985;
+      const vx = (lx[i] - ox[i]) * 0.978, vy = (ly[i] - oy[i]) * 0.978;
       ox[i] = lx[i]; oy[i] = ly[i];
       lx[i] += vx; ly[i] += vy + g;
     }
     lx[0] = A.x; ly[0] = A.y; lx[n - 1] = B.x; ly[n - 1] = B.y;
     const rest = Math.max(0.5, this.len / (n - 1));
-    const solids = this.world.staticSolids;
+    const solids = this.world.wrapSolids || this.world.staticSolids;
     for (let it = 0; it < 10; it++) {
       for (let i = 0; i < n - 1; i++) {
         const dx = lx[i + 1] - lx[i], dy = ly[i + 1] - ly[i];
@@ -778,6 +789,20 @@ export class Chain {
         const t = segL[j] > 0 ? Math.min(1, s / segL[j]) : 0;
         const tx = pts[j].x + (pts[j + 1].x - pts[j].x) * t, ty = pts[j].y + (pts[j + 1].y - pts[j].y) * t;
         lx[i] += (tx - lx[i]) * taut * 0.7; ly[i] += (ty - ly[i]) * taut * 0.7;
+      }
+    }
+    // The snap: when the chain jerks taut, a ripple runs down it from the hand to the
+    // head, sideways to the rope, dying as it goes
+    if (this.snapT > 0) {
+      this.snapT = Math.max(0, this.snapT - dt);
+      const age = 0.2 - this.snapT, front = age / 0.2;            // 0..1 along the chain
+      const P = norm(this.head.x - lx[n - 1], this.head.y - ly[n - 1]);
+      for (let i = 1; i < n - 1; i++) {
+        const u = 1 - i / (n - 1);                                 // 0 at the hand .. 1 at the head
+        const d = u - front;
+        if (Math.abs(d) > 0.18) continue;
+        const k = Math.cos(d / 0.18 * Math.PI / 2) * this.snapAmp * (1 - front * 0.7);
+        lx[i] += -P.y * k; ly[i] += P.x * k;
       }
     }
     // Blade faces the way it is travelling.
