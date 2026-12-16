@@ -11,7 +11,7 @@
 import { BACKDROP, BACKDROP_W, BACKDROP_H } from './backdrop-data.js';
 import { Layers, LOOKS } from './layers.js';
 import { drawTerrainSteps } from './terrain.js';
-import { onArt, preloadAll, drawProp, PROPS } from './assets.js';
+import { onArt, preloadAll, drawProp, PROPS, PILLARS } from './assets.js';
 import { fineChain, F as FP, IRON } from './fine.js';
 
 export const VW = 320, VH = 180;   // the view, in world units
@@ -736,6 +736,18 @@ function buildFgArch(L) {
         F(x0 + inL, y0 + y, W - inL - inR, 2, '#0c0911');
         F(x0 + inL, y0 + y, 2, 2, '#231c2c');
       }
+      continue;
+    }
+    // a pillar in front: the painted pillar as a dark silhouette (the moonlit edge of
+    // its stones still catching), from a capital or its broken top down to its base
+    if (s.kind === 'pillar' && PILLARS.ready) {
+      const sp = PILLARS.man.pillars[1], im = PILLARS.img[1], cap = sp.tile[0], tile = sp.tile[1] - sp.tile[0], base = sp.h - sp.base;
+      const t = canvas(sp.w, H), tg = t.getContext('2d');
+      tg.drawImage(im, 0, 0, sp.w, cap, 0, 0, sp.w, cap);
+      for (let y = cap; y < H - base; y += tile) tg.drawImage(im, 0, sp.tile[0], sp.w, Math.min(tile, H - base - y), 0, y, sp.w, Math.min(tile, H - base - y));
+      tg.drawImage(im, 0, sp.base, sp.w, base, 0, H - base, sp.w, base);
+      tg.globalCompositeOperation = 'source-atop'; tg.fillStyle = 'rgba(12,9,18,0.86)'; tg.fillRect(0, 0, sp.w, H);
+      g.drawImage(t, Math.round(x0 + W / 2 - sp.cx), y0);
       continue;
     }
     // masonry: a pillar keeps a base and a capital; a wall end is a plain block

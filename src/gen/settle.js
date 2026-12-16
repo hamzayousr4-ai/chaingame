@@ -37,7 +37,56 @@ export function rampLinks(rows) {
 }
 export const SMOOTH_BIOMES = ['yard'];
 
+// Structure: nothing built floats. A mass of stone that touches nothing (not the
+// ground, the level's edge, the masonry or rock behind it, a beam) is given what
+// holds it: chains from the ceiling if one is near above it, otherwise a pillar
+// beneath it down to the ground (or down out of the level into the chasm). The
+// pillar stands behind the playfield, so jumps are unchanged. (Specks of one or two
+// cells that touch nothing are swept away when the pieces are built.)
+export function supportStructures(L) {
+  const rows = L.grid.rows.map((r) => r.split('')), H = rows.length, W = rows[0].length;
+  const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? null : rows[y][x]);
+  const STONE = '#Mx-', BACK = ',;', HARD = '#Mx-=';
+  const seen = new Uint8Array(W * H), out = { chains: 0, posts: 0, swept: 0 };
+  L.pillars ||= [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (seen[y * W + x] || !STONE.includes(at(x, y))) continue;
+    const q = [[x, y]]; seen[y * W + x] = 1; let held = false;
+    for (let i = 0; i < q.length; i++) {
+      const [cx, cy] = q[i];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, ny = cy + dy, c = at(nx, ny);
+        if (c === null) { if (ny >= H || nx < 0 || nx >= W) held = true; continue; }
+        if (c === ' ' || BACK.includes(c) || (c === '=' && dy !== 0)) held = true;
+        if (STONE.includes(c) && !seen[ny * W + nx]) { seen[ny * W + nx] = 1; q.push([nx, ny]); }
+      }
+    }
+    if (held) continue;
+    const xs = q.map((c) => c[0]), ys = q.map((c) => c[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), top = Math.min(...ys);
+    const bottomAt = (cx) => Math.max(...q.filter((c) => c[0] === cx).map((c) => c[1]));
+    // a ceiling close above both ends: chains
+    const ceilAbove = (cx) => { let yy = top - 1; while (yy >= 0 && !HARD.includes(at(cx, yy)) && at(cx, yy) !== ' ' && top - yy < 11) yy--; return yy >= 0 && top - yy < 11 && (HARD.includes(at(cx, yy)) || at(cx, yy) === ' ') ? yy : null; };
+    const ca = ceilAbove(x0), cb = ceilAbove(x1);
+    if (ca !== null && cb !== null) {
+      for (const [cx, cy] of [[x0, ca], [x1, cb]]) L.decor.hangingChains.push({ x: cx * T + 4, top: (cy + 1) * T, len: (top - cy - 1) * T });
+      out.chains++; continue;
+    }
+    // otherwise a pillar beneath its middle, down to what is below
+    const w = x1 - x0 + 1, px = x0 + Math.max(0, Math.floor((w - 3) / 2)) - (w < 3 ? 1 : 0);
+    let by = Math.max(bottomAt(Math.min(x1, Math.max(x0, px + 1))), ...[px, px + 1, px + 2].filter((c) => c >= x0 && c <= x1).map(bottomAt)) + 1;
+    let yy = by;
+    while (yy < H && [px, px + 1, px + 2].every((c) => !HARD.includes(at(c, yy)) && at(c, yy) !== ' ')) yy++;
+    if (yy - by < 1) continue;
+    L.pillars.push({ x: px * T, y: by * T, w: 3 * T, h: (yy - by) * T, kind: 'post' });
+    out.posts++;
+  }
+  L.supported = out;
+  return L;
+}
+
 export function settle(L) {
+  supportStructures(L);
   const rows = L.grid.rows, H = rows.length, W = rows[0].length;
   const cell = (x, y) => { const cx = Math.floor(x / T), cy = Math.floor(y / T); return cy < 0 || cy >= H || cx < 0 || cx >= W ? '#' : rows[cy][cx]; };
   const solid = (x, y) => SOLID.includes(cell(x, y));

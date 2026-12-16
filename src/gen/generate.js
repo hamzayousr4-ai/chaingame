@@ -573,6 +573,8 @@ function toLevel(B, depth, runSeed, placed, g, W, H, G, marks, info, rng) {
     voidY: B.chasm ? (H - 3) * T : null,
     // architecture in front of the playfield (silhouettes the hero passes behind)
     fgShapes: placed.flatMap((p) => (p.t.fg || []).map(([x0, y0, x1, y1, kind]) => ({ x: (p.gx + x0) * T, y: (p.gy + y0) * T, w: (x1 - x0 + 1) * T, h: (y1 - y0 + 1) * T, kind }))),
+    // pillars, drawn from the pillar sprites over their cells (world px; 'solid' or 'back')
+    pillars: placed.flatMap((p) => (p.t.pillars || []).map(([x0, y0, x1, y1, kind]) => ({ x: (p.gx + x0) * T, y: (p.gy + y0) * T, w: (x1 - x0 + 1) * T, h: (y1 - y0 + 1) * T, kind }))),
     grid: { W, H, rows: g.map((r) => r.join('')) },
   };
 }

@@ -23,6 +23,7 @@ class P:
         s.g = [['.'] * W for _ in range(H)]
         s.fl = [None] * W
         s.fg = []
+        s.pillars = []
 
     # ---- terrain ----
     def seg(s, x0, x1, row):
@@ -86,6 +87,7 @@ class P:
         s.g = [list(reversed(r)) for r in s.g]
         s.edges = {'L': s.edges['R'], 'R': s.edges['L']}
         s.fg = [[s.W - 1 - x1, y0, s.W - 1 - x0, y1, k] for x0, y0, x1, y1, k in s.fg]
+        s.pillars = [[s.W - 1 - x1, y0, s.W - 1 - x0, y1, k] for x0, y0, x1, y1, k in s.pillars]
         s.id += '~m'
         return s
 
@@ -194,6 +196,16 @@ class P:
             x += n
         return s
 
+    def pillar(s, x, y0, y1, solid=False):
+        # a pillar: always three cells wide (the painted pillars' footprint), either
+        # solid stone you can stand on and push against, or standing behind you.
+        # It is drawn from the pillar sprites: a capital where it carries something,
+        # the shaft repeated to its height, a base where it meets the ground.
+        for yy in range(y0, y1 + 1):
+            for xx in range(x, x + 3): s.g[yy][xx] = 'M' if solid else ','
+        s.pillars.append([x, y0, x + 2, y1, 'solid' if solid else 'back'])
+        return s
+
     def fgshape(s, x0, y0, x1, y1, kind='wall'):
         # architecture in FRONT of the playfield (drawn over the hero, never solid)
         s.fg.append([x0, y0, x1, y1, kind])
@@ -224,11 +236,50 @@ class P:
             if f < 8: raise SystemExit(f'{s.id}: open edge {side} floor too high ({f})')
         return s
 
+    def settle_pillars(s):
+        # every pillar stands on something: one standing behind is carried on down
+        # through open air until it meets stone (or the foot of the piece)
+        for pl in s.pillars:
+            x0, y0, x1, y1, k = pl
+            if k != 'back': continue
+            y = y1
+            # (through anything that is not stone: air, back wall, markers, spikes, water)
+            while y + 1 < s.H and all(s.g[y + 1][x] not in '#M=-x' for x in range(x0, x1 + 1)):
+                y += 1
+                for x in range(x0, x1 + 1):
+                    if s.g[y][x] == '.': s.g[y][x] = ','
+            pl[3] = y
+        return s
+
+    def sweep_specks(s):
+        # one- or two-cell crumbs of stone that touch nothing at all (left by the
+        # roughening passes) are not architecture: clear them
+        seen = set()
+        for y in range(s.H):
+            for x in range(s.W):
+                if (x, y) in seen or s.g[y][x] not in '#M': continue
+                comp, stack, touch = [], [(x, y)], False
+                seen.add((x, y))
+                while stack:
+                    cx, cy = stack.pop(); comp.append((cx, cy))
+                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        nx, ny = cx + dx, cy + dy
+                        if not (0 <= nx < s.W and 0 <= ny < s.H): touch = True; continue
+                        c = s.g[ny][nx]
+                        if c in '#M' and (nx, ny) not in seen: seen.add((nx, ny)); stack.append((nx, ny))
+                        elif c not in '.': touch = True
+                if not touch and len(comp) <= 2:
+                    for cx, cy in comp: s.g[cy][cx] = '.'
+        return s
+
     def js(s):
+        s.sweep_specks()
+        s.settle_pillars()
         s.check()
         rows = ',\n      '.join(json.dumps(''.join(r)) for r in s.g)
         meta = {'type': s.type, 'biomes': s.biomes, 'piece': True, 'edges': s.edges, **s.meta}
         if s.fg: meta['fg'] = s.fg
+        if s.pillars: meta['pillars'] = s.pillars
         m = ', '.join(f'{k}: {json.dumps(v)}' for k, v in meta.items())
         return f"  {{ id: {json.dumps(s.id)}, {m},\n    rows: [\n      {rows},\n    ] }}"
 
@@ -401,7 +452,7 @@ def yard_chapel(v):
     p.back(17, 10, 54, 23)
     for x in (22, 34, 46): p.arch(x, x + 3, 12, 18, '.')
     # broken pillars and the fallen beam
-    p.rect(26, 19, 27, 23, 'M').rect(41, 17, 42, 23, 'M')
+    p.pillar(26, 19, 23, solid=True).pillar(41, 17, 23, solid=True)
     p.plat(17, 24, 13, '=')
     p.at(19, 12, '$')
     # the altar dais
@@ -422,15 +473,17 @@ def yard_aqueduct(v):
     p = P(f'yard_aqueduct{v}', W, 38, 'traverse', YARD)
     p.seg(0, 5, 26).slope(6, 27, 9, 30).seg(10, 71, 30).slope(72, 29, 75, 26).seg(76, W - 1, 26)
     p.apply()
-    for x0 in (12, 28, 44, 60):
-        p.back(x0, 16, x0 + 3, 29)                                # the piers stand behind you
-        p.back(x0 - 1, 16, x0 + 4, 16)
-    p.rect(15, 14, 66, 15, 'M')                                   # the channel
+    # the piers stand behind you, each capital wholly under the channel, and the
+    # channel's two whole ends resting on the first and last capitals; only the
+    # fallen span leaves broken ends hanging
+    for x0 in (16, 30, 45, 59):
+        p.pillar(x0, 16, 29)
+    p.rect(15, 14, 62, 15, 'M')                                   # the channel
     gap = (36, 41) if v == 0 else (50, 55)
     p.air(gap[0], 14, gap[1], 15)
     # rubble heaped against the first pier: the way up
     p.rect(6, 26, 17, 29).rect(9, 22, 15, 25).rect(12, 18, 13, 21)
-    p.at(65, 13, '$')
+    p.at(61, 13, '$')
     p.at(44, 6, 'a')
     p.at(34, 29, 'e').on(50, 'e')                                 # one on the low road, one on the high
     for x in range(20, 27): p.at(x, 29, '~')
@@ -492,9 +545,12 @@ def bridge_base(id, W, type, spans, piers, H=44):
     p.void(0, W - 1).apply()
     for a, b in spans: p.rect(a, D, b, D + 2)
     for a, b in piers:
-        p.rect(a, D, b, H - 1)
-        if a - 1 >= 0: p.rect(a - 1, D + 3, a - 1, D + 3)      # arch springing
-        if b + 1 < W: p.rect(b + 1, D + 3, b + 1, D + 3)
+        # each pier is one pillar (a wide one, a row of them) standing up out of the
+        # chasm under the deck
+        n = max(1, round((b - a + 1) / 9))
+        for k in range(n):
+            c = a + 1 + round((b - a - 2) * (k + 0.5) / n) if n > 1 else (a + b) // 2
+            p.pillar(c - 1, D + 3, H - 1, solid=True)
     return p
 
 # ===================== THE BROKEN BRIDGE =====================
@@ -552,16 +608,16 @@ def bridge_lower(v):
     # The deck has fallen in. Drop to the old maintenance walk slung between the
     # piers, cross under the ruin, and climb the far pier back up.
     W = 74
-    p = bridge_base(f'bridge_lower{v}', W, 'traverse', [(0, 21), (52, W - 1)], [(14, 21), (52, 59)])
+    p = bridge_base(f'bridge_lower{v}', W, 'traverse', [(0, 21), (52, W - 1)], [(19, 21), (52, 54)])
     p.plat(22, 51, 31, '=')                                     # the walk
     p.plat(47, 51, 27).plat(48, 51, 24)                         # ledges up the far pier face
     p.plat(22, 25, 24)                                          # and a foothold under the near deck
     p.on(30, 'e').on(42, 'e')
     p.at(36, 24, 'a')
     # a relic in a niche cut into the near pier, behind cracked stone
-    p.back(17, 27, 20, 30)
+    p.back(19, 27, 20, 30)
     for y in (28, 29, 30): p.at(21, y, 'x')
-    p.at(18, 30, '$')
+    p.at(19, 30, '$')
     p.on(6, 'r').on(66, 'T')
     return p
 
@@ -589,7 +645,7 @@ def bridge_fallen(v):
     for x in range(32, 40): p.rect(x, D + drop, x, D + drop + 2)
     for x in range(40, 56):
         t = D + drop - round((x - 40) * drop / 15); p.rect(x, t, x, t + 2)
-    p.rect(33, D + drop + 3, 38, p.H - 1)                       # the pier it came to rest on
+    p.pillar(34, D + drop + 3, p.H - 1, solid=True)             # the pier it came to rest on
     p.on(22, 'e').on(36, 'E' if v == 0 else 'e').on(50, 'e')
     p.at(29, 16, 'a')
     p.on(4, 'r').on(66, 'r')
@@ -785,7 +841,7 @@ def well_hall(v):
     p = P(f'well_hall{v}', W, 28, 'combat', WELL, L='pass', R='pass').rock()
     p.air(0, 8, W - 1, 21)
     for x0 in range(4, W - 6, 12): p.arch(x0, x0 + 9, 6, 9, '.')     # the vault's bays
-    for x0 in range(2, W - 4, 12): p.back(x0, 9, x0 + 1, 21)         # pillars behind
+    for x0 in range(2, W - 4, 12): p.pillar(x0, 9, 21)               # pillars behind
     ch = (24, 35) if v == 0 else (34, 45)
     p.air(ch[0], 22, ch[1], 23)
     for x in range(ch[0] + 2, ch[1] - 1): p.at(x, 23, '^')
@@ -880,7 +936,7 @@ def hall_gallery(v):
     W = 68
     p = P(f'hall_gallery{v}', W, 28, 'combat', HALL, L='pass', R='pass').rock()
     p.air(0, 6, W - 1, 21)
-    for x0 in range(6, W - 4, 14): p.back(x0, 7, x0 + 3, 21)         # pilasters behind
+    for x0 in range(6, W - 4, 14): p.pillar(x0, 7, 21)               # pillars behind
     for x in ((18, 32, 46) if v == 0 else (14, 28, 42)):
         p.rect(x, 20, x + 2, 21, 'M'); p.at(x + 1, 19, 'T')
     if v == 0: p.rect(54, 19, W - 1, 21, 'M')
@@ -1238,9 +1294,8 @@ JOINS += join('hallgate', 'rampart', 'hall', 88, 26, 'open', 'pass', 'x', [42, 1
 def ruin_arch(p, x0, x1, top, legs_to, ring=None):
     # a ruined arch over the path: its legs stand behind (background masonry,
     # not solid), its lintel is real stone, and a ring hangs from it
-    p.back(x0, top + 2, x0 + 1, legs_to).back(x1 - 1, top + 2, x1, legs_to)
     p.rect(x0, top, x1, top + 1, 'M')
-    p.rect(x0 + 2, top + 2, x0 + 2, top + 2, 'M').rect(x1 - 2, top + 2, x1 - 2, top + 2, 'M')
+    p.pillar(x0, top + 2, legs_to).pillar(x1 - 2, top + 2, legs_to)
     if ring: p.at(ring[0], ring[1], 'o')
     return p
 
@@ -1282,7 +1337,7 @@ def _(p, v):
     p.rough(0, 12).rough(58, 71)
     p.plat(48, 54, 13, '=')
     p.at(22, 17, 'o').at(50, 17, 'o')
-    p.fgshape(9, 3, 13, 23, 'pillar')
+    p.fgshape(10, 3, 12, 23, 'pillar')
 
 @extra('yard_aqueduct')
 def _(p, v):

@@ -9,7 +9,7 @@
 //   rampart pale dressed limestone courses, flagstone tops, chipped undersides
 //   hall    carved wall panels, polished checkered marble floors, carpet, corbels
 // Rock darkens with its distance from open air, so a solid mass reads as volume.
-import { ART, pixels } from './assets.js';
+import { ART, pixels, PILLARS } from './assets.js';
 import { dressGround, plantBlades } from './grass.js';
 import { geologyFor, geologyView, rockPixel, placeFormations } from './geology.js';
 const C = 16;   // fine pixels per cell
@@ -212,7 +212,11 @@ export function* drawTerrainSteps(canvas, L) {
     let a = cx, b = cx;
     while (a > 0 && solidC(a - 1, cy) && cx - a < 4) a--;
     while (b < W - 1 && solidC(b + 1, cy) && b - cx < 4) b++;
-    const thin = b - a + 1 <= 3 && !solidC(a - 1, cy) && !solidC(b + 1, cy) && at(cx, cy) === '#';
+    // (a heap banked against a back wall is part of that structure's ground, not a pier)
+    const free = (x) => !solidC(x, cy) && !',;'.includes(at(x, cy));
+    // (painted ground is never turned into a masonry post: a narrow heap of earth or
+    // rock stays earth or rock; real pillars are drawn from the pillar sprites)
+    const thin = !art && b - a + 1 <= 3 && free(a - 1) && free(b + 1) && at(cx, cy) === '#';
     // only tall pieces count (a column, not a ledge end): solid above or below too
     const r = thin && (solidC(cx, cy - 1) || solidC(cx, cy + 1));
     pierCache.set(k, r);
@@ -297,6 +301,9 @@ export function* drawTerrainSteps(canvas, L) {
     const ch = at(cx, cy);
     if (!SOLID.includes(ch) || ch === 'x') continue;
     const oN = !solidC(cx, cy - 1) && at(cx, cy - 1) !== ':', oS = !solidC(cx, cy + 1), oW = !solidC(cx - 1, cy), oE = !solidC(cx + 1, cy);
+    // an underside that rests on the masonry behind (a deck on its piers) is a joint, not
+    // an exposed edge: it is not ragged, broken, rounded off or hung with roots and ivy
+    const oSr = oS && !',;'.includes(at(cx, cy + 1));
     const dep = depth[cy * W + cx];
     if (ch === '=') { plank(cx, cy, oN, oS); continue; }
     for (let py = 0; py < C; py++) for (let px = 0; px < C; px++) {
@@ -315,11 +322,11 @@ export function* drawTerrainSteps(canvas, L) {
         const cornerOut = (ox, oy) => { const dx = ox - R, dy = oy - R; return dx < 0 && dy < 0 && dx * dx + dy * dy > R * R; };
         if (oN && oW && cornerOut(px, py)) continue;
         if (oN && oE && cornerOut(C - 1 - px, py)) continue;
-        if (oS && oW && cornerOut(px, C - 1 - py)) continue;
-        if (oS && oE && cornerOut(C - 1 - px, C - 1 - py)) continue;
+        if (oSr && oW && cornerOut(px, C - 1 - py)) continue;
+        if (oSr && oE && cornerOut(C - 1 - px, C - 1 - py)) continue;
       }
       // weathering: undersides and sides break up raggedly (the walking line stays nearly true)
-      if (oS && C - 1 - py < Math.floor(vnoise(X / 4, cy * 7 + 3, s0 + 31) * WX.rag[0])) continue;
+      if (oSr && C - 1 - py < Math.floor(vnoise(X / 4, cy * 7 + 3, s0 + 31) * WX.rag[0])) continue;
       if (oW && !oN && px < Math.floor(vnoise(cx * 7 + 1, Y / 3, s0 + 32) * WX.rag[1])) continue;
       if (oE && !oN && C - 1 - px < Math.floor(vnoise(cx * 7 + 2, Y / 3, s0 + 33) * WX.rag[1])) continue;
       if (oN && py === 0 && h2(Math.floor(X / 2), cy, s0 + 34) < WX.rag[2]) continue;
@@ -331,7 +338,7 @@ export function* drawTerrainSteps(canvas, L) {
         const bite = h2(cx * 3 + (oW ? 1 : 2), course, s0 + 37) < 0.3 ? 4 + Math.floor(h2(cx, course, s0 + 53) * 6) : Math.floor(h2(cx, course, s0 + 54) * 2);
         if (r < bite) continue;
       }
-      if (ch === 'M' && oS && dep === 0) { const blk = Math.floor(X / 14); if (C - 1 - py < (h2(blk, cy, s0 + 55) < 0.3 ? 4 + Math.floor(h2(blk, cy, s0 + 56) * 5) : 0)) continue; }
+      if (ch === 'M' && oSr && dep === 0) { const blk = Math.floor(X / 14); if (C - 1 - py < (h2(blk, cy, s0 + 55) < 0.3 ? 4 + Math.floor(h2(blk, cy, s0 + 56) * 5) : 0)) continue; }
       // organic biomes: the open faces are eroded and uneven
       if (M.erode && e === 0 && h2(X, Y, s0 + 11) < M.erode && !oN) continue;
       if (M.erode && oN && py === 0 && h2(Math.floor(X / 3), cy, s0 + 12) < M.erode * 0.5) continue;
@@ -358,8 +365,8 @@ export function* drawTerrainSteps(canvas, L) {
       set(X, Y, c);
     }
     if (oN && M.cap !== 'art') capAbove(cx, cy);
-    if (oS && M.under !== 'art') hangBelow(cx, cy);
-    if (oS && WX.ivy) curtain(cx, cy);
+    if (oSr && M.under !== 'art') hangBelow(cx, cy);
+    if (oSr && WX.ivy) curtain(cx, cy);
     if (oN && (oW || oE) && WX.ivy && ch !== '=') faceVine(cx, cy, oW);
     // ivy grows over the tops of built walls and pillars, outdoors and in the cisterns
     if (ch === 'M' && oN && WX.moss && h2(cx, cy, s0 + 59) < 0.45) ivyMat(cx * C - 4, cy * C, C + 8, 18 + Math.floor(h2(cx, cy, s0 + 60) * 26));
@@ -509,6 +516,8 @@ export function* drawTerrainSteps(canvas, L) {
       }
     }
   }
+  // ---- pillars, drawn from the painted pillar sprites ----
+  if (L.pillars && L.pillars.length && PILLARS.ready) drawPillars();
   // the ramps' lower halves: ground filled up to the curve
   for (const k of ramps) {
     const y1 = Math.max(k.yL, k.yR);
@@ -526,6 +535,55 @@ export function* drawTerrainSteps(canvas, L) {
   // ---- the ground below the grass is not one texture: moss creeps down from the
   // surface in pockets, roots reach into it, and larger stones sit buried at depth
   // (each stone lit from the upper left, rimmed darker, never cut by the air) ----
+  function drawPillars() {
+    const man = PILLARS.man.pillars;
+    const TINT = { bridge: [[56, 64, 104], 0.45], well: [[46, 76, 104], 0.32], shaft: [[74, 56, 46], 0.18], rampart: [[70, 62, 80], 0.12], hall: [[72, 50, 62], 0.16] };
+    const tint = TINT[L.biome];
+    const isSolid = (ch) => SOLID.includes(ch);
+    for (const P of L.pillars) {
+      const cx0 = Math.round(P.x / 8), cy0 = Math.round(P.y / 8), cw = Math.round(P.w / 8), ch = Math.round(P.h / 8);   // cells
+      const solid = P.kind === 'solid';
+      // what it carries and what it stands on
+      let carries = false; for (let k = 0; k < cw; k++) if (isSolid(at(cx0 + k, cy0 - 1))) carries = true;
+      let stands = false; for (let k = 0; k < cw; k++) if (isSolid(at(cx0 + k, cy0 + ch)) || at(cx0 + k, cy0 + ch) === ' ') stands = true;
+      const toBottom = cy0 + ch >= H;
+      const pick = carries ? Math.floor(h2(cx0, cy0, s0 + 301) * 3) : 3;
+      const sp = man[pick], px = PILLARS.px[pick].data, SW = sp.w;
+      const X0 = cx0 * C + (cw * C) / 2 - sp.cx, Y0 = cy0 * C, HH = ch * C;
+      const baseLen = sp.h - sp.base, capLen = sp.tile[0], tileLen = sp.tile[1] - sp.tile[0];
+      const hasBase = stands && !toBottom;
+      // the sprite row for each target row: capital from the top, base at the foot,
+      // the shaft section repeated between
+      const srcRow = (y) => {
+        if (!carries && HH < sp.h) return sp.h - HH + y;                 // a short broken stump: its lower part
+        if (hasBase && y >= HH - baseLen) return sp.base + (y - (HH - baseLen));
+        if (y < capLen) return y;
+        return sp.tile[0] + ((y - capLen) % tileLen);
+      };
+      const dark = solid ? 1 : 0.6;
+      for (let y = 0; y < HH; y++) {
+        const sy = srcRow(y), Y = Y0 + y;
+        if (sy < 0 || sy >= sp.h || Y < 0 || Y >= CH) continue;
+        // into the chasm the pillar fades into the dark below
+        const fade = toBottom ? Math.max(0.15, 1 - Math.max(0, y - (HH - 90)) / 90) : 1;
+        for (let x = 0; x < SW; x++) {
+          const i = (sy * SW + x) * 4;
+          if (px[i + 3] < 128) continue;
+          const X = X0 + x;
+          if (X < 0 || X >= CW) continue;
+          const c2 = at(Math.floor(X / C), Math.floor(Y / C)), inBody = Math.floor(X / C) >= cx0 && Math.floor(X / C) < cx0 + cw;
+          // never over other stone in front of it; a solid pillar keeps its niche
+          if (!solid && isSolid(c2) && !(D[(Y * CW + X) * 4 + 3] === 0)) continue;
+          if (solid && isSolid(c2) && !(inBody && c2 === 'M') && D[(Y * CW + X) * 4 + 3]) continue;
+          if (solid && inBody && ',;'.includes(c2)) continue;
+          let c = [px[i], px[i + 1], px[i + 2]];
+          if (tint) c = [c[0] + (tint[0][0] - c[0]) * tint[1], c[1] + (tint[0][1] - c[1]) * tint[1], c[2] + (tint[0][2] - c[2]) * tint[1]];
+          set(X, Y, shade(c, dark * fade));
+        }
+      }
+    }
+  }
+
   function* underground() {
     const opaque = (X, Y) => X >= 0 && Y >= 0 && X < CW && Y < CH && D[(Y * CW + X) * 4 + 3] > 0;
     const get = (X, Y) => { const i = (Y * CW + X) * 4; return [D[i], D[i + 1], D[i + 2]]; };
@@ -688,14 +746,32 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
     const worn = dressGround(g, runsF, surf, s0, 'front');
     L.grass = plantBlades(runsF, surf, worn, s0);
   }
+  // the Bridge's undersides are architecture (arch brackets), not roots: they spring in
+  // pairs from either side of a pillar's capital, where the deck rests on it, and
+  // nowhere else
+  const ARCH_UNDER = L.biome === 'bridge';
+  if (E.roots && ARCH_UNDER && L.pillars) {
+    const SOL = '#M-=x';
+    for (const P of L.pillars) {
+      const cx0 = Math.round(P.x / 8), cy0 = Math.round(P.y / 8), cw = Math.round(P.w / 8);
+      let carries = false; for (let k = 0; k < cw; k++) if (SOL.includes(at(cx0 + k, cy0 - 1))) carries = true;
+      if (!carries) continue;
+      const e = pick(E.roots, cx0 * 7 + cy0), top = cy0 * C - 2, half = 26;
+      const mid = cx0 * C + (cw * C) / 2;
+      // only where there is deck above and open air below for the bracket
+      const okAt = (X) => SOL.includes(at(Math.floor(X / C), cy0 - 1)) && !SOL.includes(at(Math.floor(X / C), cy0));
+      if (okAt(mid - half - e.w / 2)) put(e, mid - half - e.w, top, true);
+      if (okAt(mid + half + e.w / 2)) put(e, mid + half, top, false);
+    }
+  }
   // roots under overhangs
-  if (E.roots) {
+  if (E.roots && !ARCH_UNDER) {
     const G = L.grid;
     for (let cy = 1; cy < G.H - 1; cy++) {
       let s = -1;
       for (let cx = 0; cx <= G.W; cx++) {
         // only under stone overhangs: never under timber planks
-        const ok = cx < G.W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ' && at(cx, cy + 1) !== ',';
+        const ok = cx < G.W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ' && at(cx, cy + 1) !== ',' && at(cx, cy + 1) !== ';';
         if (ok && s < 0) s = cx;
         if (!ok && s >= 0) {
           const a = s * C, b = cx * C, y = (cy + 1) * C - 2;

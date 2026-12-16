@@ -46,7 +46,7 @@ export function loadBiomeArt(biome) {
   }).catch(() => null);
 }
 export function onArt(cb) { waiting.add(cb); }
-export function preloadAll() { for (const b of ART_BIOMES) loadBiomeArt(b); loadProps(); }
+export function preloadAll() { for (const b of ART_BIOMES) loadBiomeArt(b); loadProps(); loadPillars(); }
 
 // Props (one sheet, used in every biome): crate, cage, lantern, banner, shrine,
 // statue, relic icons, candles, pipe, exit archway, tablet.
@@ -71,4 +71,17 @@ export function drawProp(g, name, x, y, anchor = 'bottom', flip = false) {
   if (!flip) g.drawImage(im, sx, sy, w, h);
   else { g.save(); g.translate(sx + w, sy); g.scale(-1, 1); g.drawImage(im, 0, 0, w, h); g.restore(); }
   return true;
+}
+
+// Pillars (one sheet, every biome): three whole pillars and a crumbling one, each
+// split into capital / repeating shaft / base (tools/process_pillars.py).
+export const PILLARS = { ready: false, man: null, px: [] };
+export function loadPillars() {
+  if (PILLARS.ready || PILLARS.loading || typeof Image === 'undefined') return;
+  PILLARS.loading = true;
+  getJSON(BASE + 'pillars/manifest.json').then(async (man) => {
+    const imgs = await Promise.all(man.pillars.map((p) => loadImg(BASE + 'pillars/' + p.img)));
+    PILLARS.img = imgs; PILLARS.px = imgs.map((i) => pixels(i)); PILLARS.man = man; PILLARS.ready = true;
+    for (const cb of waiting) cb('*props');
+  }).catch(() => { PILLARS.loading = false; });
 }

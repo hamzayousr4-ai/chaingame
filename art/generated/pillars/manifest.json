@@ -1,0 +1,61 @@
+{
+ "scale": 4,
+ "pillars": [
+  {
+   "img": "pillar_0.png",
+   "w": 83,
+   "h": 232,
+   "cap": 54,
+   "tile": [
+    60,
+    205
+   ],
+   "base": 212,
+   "shaftW": 52,
+   "cx": 41,
+   "broken": false
+  },
+  {
+   "img": "pillar_1.png",
+   "w": 83,
+   "h": 232,
+   "cap": 52,
+   "tile": [
+    56,
+    201
+   ],
+   "base": 213,
+   "shaftW": 53,
+   "cx": 42,
+   "broken": false
+  },
+  {
+   "img": "pillar_2.png",
+   "w": 79,
+   "h": 232,
+   "cap": 52,
+   "tile": [
+    52,
+    212
+   ],
+   "base": 213,
+   "shaftW": 51,
+   "cx": 38,
+   "broken": false
+  },
+  {
+   "img": "pillar_3.png",
+   "w": 67,
+   "h": 232,
+   "cap": 0,
+   "tile": [
+    10,
+    202
+   ],
+   "base": 208,
+   "shaftW": 43,
+   "cx": 47,
+   "broken": true
+  }
+ ]
+}
