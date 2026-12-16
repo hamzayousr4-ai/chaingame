@@ -412,7 +412,24 @@ export class Layers {
       const rows = [oy];
       if (s.center) { rows.length = 0; for (let y = oy - s.c.height; y < FH; y += s.c.height) rows.push(y); }
       for (const y of rows) for (let x = x0; x < FW; x += w) g.drawImage(s.c, x, y);
-      if (!s.center && oy + s.c.height < FH) {
+      if (!s.center && P.forest && oy + s.c.height < FH) {
+        // the drowned forest: below each tree line lies distant water, the trees standing
+        // in it mirrored (rippled in bands, sinking into the fog with depth)
+        const top = oy + s.c.height, h = FH - top, sh = s.c.height;
+        if (!s.rgb) { const px = s.c.getContext('2d').getImageData(0, s.c.height - 1, 1, 1).data; s.rgb = [px[0], px[1], px[2]]; }
+        g.fillStyle = `rgb(${s.rgb[0]},${s.rgb[1]},${s.rgb[2]})`; g.fillRect(0, top, FW, h);
+        for (let y = 0; y < Math.min(h, sh); y += 2) {
+          const dx = Math.round(Math.sin(y * 0.45 + cam.x * 0.01) * (1 + y / 40));
+          for (let x = x0; x < FW; x += w) g.drawImage(s.c, 0, sh - 1 - y - 1, w, 2, x + dx, top + y, w, 2);
+        }
+        const fog = this.fogRGB || (this.fogRGB = this.back ? this.back.bottom : s.rgb);
+        const grad = g.createLinearGradient(0, top, 0, FH);
+        grad.addColorStop(0, `rgba(${fog[0]},${fog[1]},${fog[2]},0.45)`); grad.addColorStop(1, `rgba(${fog[0]},${fog[1]},${fog[2]},0.9)`);
+        g.fillStyle = grad; g.fillRect(0, top, FW, h);
+        // the water's lit line where it meets the trees, and a few long glints
+        g.fillStyle = 'rgba(195,224,175,0.35)'; g.fillRect(0, top, FW, 1);
+        for (let i = 0; i < 6; i++) { const gx = ((i * 211 - cam.x * s.f * 2) % FW + FW) % FW; g.fillRect(Math.round(gx), top + 6 + i * 7, 10 + (i % 3) * 6, 1); }
+      } else if (!s.center && oy + s.c.height < FH) {
         // the strip's base continues down to the bottom of the view
         if (!s.rgb) { const px = s.c.getContext('2d').getImageData(0, s.c.height - 1, 1, 1).data; s.rgb = [px[0], px[1], px[2]]; }
         g.fillStyle = `rgb(${s.rgb[0]},${s.rgb[1]},${s.rgb[2]})`; g.fillRect(0, oy + s.c.height, FW, FH);

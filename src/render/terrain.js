@@ -780,7 +780,11 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
         if (!ok && s >= 0) {
           const a = s * C, b = cx * C, y = (cy + 1) * C - 2;
           for (let px = a + 4 + Math.floor(h2(s, cy, s0) * 20); px < b - 16; px += 34 + Math.floor(h2(px, cy, s0 + 8) * 50)) {
-            const e = pick(E.roots, px * 3 + cy); put(e, px, y, h2(px, cy, s0 + 9) < 0.5);
+            // the whole piece hangs within the underside it belongs to: never past its ends
+            let e = pick(E.roots, px * 3 + cy);
+            if (px + e.w > b - 2) e = E.roots.filter((q) => px + q.w <= b - 2).sort((p2, q) => q.w - p2.w)[0];
+            if (!e) break;
+            put(e, px, y, h2(px, cy, s0 + 9) < 0.5);
           }
           s = -1;
         }
