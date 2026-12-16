@@ -557,6 +557,11 @@ export function* drawTerrainSteps(canvas, L) {
       }
     }
   }
+  // ---- trees: the climbable trunks keep their faces exactly where the collision is,
+  // and everything else that makes them trees is drawn around them into open air:
+  // a ragged bark edge, a hollow, limbs reaching out with leaves at their tips, and a
+  // full crown on every trunk whose top is in view ----
+  if (TR.length) trees();
   // where a trunk stands on the ground its roots flare out over it
   for (const t of TR) {
     const by = t.cy0 + t.ch;                                 // first row under the trunk
@@ -581,6 +586,122 @@ export function* drawTerrainSteps(canvas, L) {
   }
   if (M0.smooth || geo) yield* underground();
   g.putImageData(img, 0, 0);
+
+  function trees() {
+    const LEAF = hx('#11363d', '#174649', '#1d5652', '#246459', '#2e7360', '#3d8467', '#5a9a72', '#86b783');
+    const empty = (X, Y) => X >= 0 && Y >= 0 && X < CW && Y < CH && !D[(Y * CW + X) * 4 + 3];
+    const put = (X, Y, c) => { if (empty(X, Y)) set(X, Y, c); };
+    // a clump of leaves: a lumpy disc, lit from the upper left, dark underneath,
+    // its edge broken into leaf tips, with a few bright leaves picked out
+    const clump = (cx, cy, r, seed) => {
+      const R = Math.ceil(r + 3);
+      for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+        const a = Math.atan2(y, x), d = Math.hypot(x, y * 1.15);
+        const edge = r * (0.82 + 0.18 * vnoise(Math.cos(a) * 2 + seed, Math.sin(a) * 2, s0 + 140)) + (vnoise((cx + x) / 3, (cy + y) / 3, s0 + 141) - 0.5) * 3;
+        if (d > edge) continue;
+        const lit = (-x * 0.55 - y * 0.85) / r;                         // light from up-left
+        let t = 0.42 + lit * 0.35 + (vnoise((cx + x) / 4, (cy + y) / 4, s0 + 142) - 0.5) * 0.45;
+        if (d > edge - 1.5) t -= 0.18;                                    // a darker rim where it turns away
+        if (y > r * 0.35) t -= 0.2 * (y - r * 0.35) / r;                  // shade underneath
+        if (h2(cx + x, cy + y, s0 + 143) < 0.03 && lit > 0) t += 0.35;    // a caught leaf
+        put(cx + x, cy + y, LEAF[Math.max(0, Math.min(LEAF.length - 1, Math.floor(t * LEAF.length)))]);
+      }
+    };
+    // a spray of foliage: several clumps, dark ones behind, lit ones in front
+    const foliage = (cx, cy, r, seed, k) => {
+      const n = 5 + Math.floor(r / 4);
+      const pts = [];
+      for (let i = 0; i < n; i++) {
+        const a = h2(seed, i, s0 + 170) * Math.PI * 2, d = Math.sqrt(h2(seed, i + 50, s0 + 171)) * r;
+        pts.push([cx + Math.cos(a) * d * 1.3, cy + Math.sin(a) * d * 0.8, (5 + h2(seed, i + 90, s0 + 172) * r * 0.55) * k]);
+      }
+      pts.sort((p, q) => q[1] - p[1]);                       // lower (shadowed) ones first
+      for (const [x, y, rr] of pts) clump(Math.round(x), Math.round(y), rr, seed + x);
+    };
+    // a canopy: a broad mass of clumps over a half-ellipse, its underside ragged
+    // and dark, with moss hanging from it
+    const canopy = (cx, base, cw, hgt, seed) => {
+      const n = Math.floor(cw * hgt / 380) + 8, pts = [];
+      for (let i = 0; i < n; i++) {
+        const u = h2(seed, i, s0 + 180) * 2 - 1, v = h2(seed, i + 300, s0 + 181);
+        const halfw = cw * 0.5 * Math.sqrt(Math.max(0, 1 - v * v));       // narrower toward the top
+        pts.push([cx + u * halfw, base - 8 - v * hgt * 0.95, 13 + h2(seed, i + 600, s0 + 182) * 11]);
+      }
+      // the drooping ends of the canopy, lower than its middle
+      for (const sd of [-1, 1]) for (let j = 0; j < 3; j++) pts.push([cx + sd * cw * (0.42 + j * 0.05), base + 4 + j * 6, 10 + j * 2]);
+      pts.sort((p, q) => q[1] - p[1]);
+      for (const [x, y, r] of pts) clump(Math.round(x), Math.round(y), r, seed + i2(x));
+      for (let i = 0; i < 12; i++) {
+        const vx = Math.round(cx + (h2(seed, i, s0 + 183) - 0.5) * cw * 0.95);
+        let vy = Math.round(base + 20); while (vy > 0 && empty(vx, vy)) vy--;
+        if (vy <= 0) continue;
+        const L2 = 6 + Math.floor(h2(seed, i, s0 + 184) * 22);
+        for (let k = 1; k <= L2; k++) put(vx + Math.round(Math.sin(k / 4 + i) * 0.7), vy + k, LEAF[k < L2 - 4 ? 2 : 1]);
+      }
+    };
+    const i2 = (x) => Math.round(x) % 97;
+    // a limb: leaves the trunk, rises as it goes, tapering, bark lit on top
+    const limb = (x0, y0, dir, len, rise, th, seed) => {
+      let lastX = x0, lastY = y0;
+      for (let i = 0; i <= len; i++) {
+        const u = i / len, x = x0 + dir * i, y = y0 - rise * u * u - (vnoise(i / 9, seed, s0 + 150) - 0.5) * 3;
+        const w = Math.max(1.5, th * (1 - u * 0.75));
+        for (let k = -Math.ceil(w); k <= Math.ceil(w); k++) {
+          const Y = Math.round(y + k), tt = (k + w) / (2 * w);
+          if (Math.abs(k) > w) continue;
+          put(Math.round(x), Y, BARK[Math.max(0, Math.min(6, Math.round(4.5 - tt * 4 + (h2(x, Y, s0 + 151) - 0.5))))]);
+        }
+        lastX = x; lastY = y;
+      }
+      return [Math.round(lastX), Math.round(lastY)];
+    };
+    for (const t of TR) {
+      const x0 = t.cx0 * C, x1 = (t.cx0 + t.cw) * C, top = t.cy0 * C, bot = (t.cy0 + t.ch) * C, wpx = x1 - x0;
+      // ragged bark: the silhouette swells out a pixel or two where the bark ridges are
+      for (let Y = top + 4; Y < Math.min(CH, bot); Y++) {
+        for (const [side, X0] of [[-1, x0 - 1], [1, x1]]) {
+          const n = vnoise(Y / 7, side * 3 + t.k, s0 + 152);
+          const out = n > 0.62 ? 2 : n > 0.45 ? 1 : 0;
+          for (let k = 0; k < out; k++) put(X0 + side * k, Y, shade(bark(X0 - side * 2, Y, t), side < 0 ? 1.05 : 0.8));
+        }
+      }
+      // limbs: one every so often up the trunk, alternating sides, into open air only
+      const span = (bot - top) / C;
+      const nL = Math.max(0, Math.floor(span / 9));
+      for (let i = 0; i < nL; i++) {
+        const side = (i + t.k) % 2 ? 1 : -1;
+        const Y = Math.round(top + (bot - top) * (0.12 + 0.7 * (i + 0.5) / Math.max(1, nL)) + (h2(t.k, i, s0 + 155) - 0.5) * 30);
+        const X = side < 0 ? x0 : x1 - 1;
+        // only where the air beside the trunk is open for a good way
+        let open = 0; for (let k = 2; k < 40; k++) if (empty(X + side * k, Y) && empty(X + side * k, Y - 10)) open++;
+        if (open < 34) continue;
+        const len = 34 + Math.floor(h2(t.k, i + 9, s0 + 156) * 28), th = 4 + Math.floor(wpx / 32);
+        const [ex, ey] = limb(X + side, Y, side, len, 18 + h2(t.k, i, s0 + 157) * 14, th, t.k * 10 + i);
+        // a fork near the tip, then a spray of leaf clumps around both ends
+        const fx = Math.round(X + side * len * 0.65), fy = Math.round(Y - 10);
+        const [gx, gy] = limb(fx, fy, side, Math.floor(len * 0.4), 16, Math.max(1.5, th * 0.45), t.k * 10 + i + 5);
+        foliage(ex, ey - 4, 16, t.k * 31 + i, 0.9);
+        foliage(gx, gy - 6, 12, t.k * 31 + i + 7, 0.8);
+      }
+      // the crown: every trunk spreads into a canopy at its top. One whose top is in
+      // view carries a full rounded crown; one that runs off the top of the level
+      // shows the underside of its canopy hanging down from the top edge.
+      {
+        const cx = (x0 + x1) / 2, cw = Math.max(130, wpx * 3.6);
+        const inView = t.cy0 > 2;
+        const base = inView ? top + 10 : 26 + h2(t.k, 3, s0 + 165) * 20;      // the canopy's underside
+        const hgt = inView ? Math.min(top + 10, 120) : base + 10;               // up to the top of the level
+        if (inView) {
+          // limbs fanning up into it from the trunk's top
+          limb(cx - 4, top + 8, -1, Math.floor(cw * 0.32), Math.min(hgt * 0.5, 40), 4 + wpx / 40, t.k + 30);
+          limb(cx + 4, top + 8, 1, Math.floor(cw * 0.3), Math.min(hgt * 0.45, 36), 4 + wpx / 40, t.k + 31);
+        } else {
+          limb(x0, base + 30, -1, Math.floor(cw * 0.28), 26, 4 + wpx / 40, t.k + 32);
+          limb(x1 - 1, base + 24, 1, Math.floor(cw * 0.26), 24, 4 + wpx / 40, t.k + 33);
+        }
+        canopy(cx, base, cw, hgt, t.k * 53 + 11);
+      }    }
+  }
 
   // ---- the ground below the grass is not one texture: moss creeps down from the
   // surface in pockets, roots reach into it, and larger stones sit buried at depth
@@ -790,23 +911,6 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
         if (px + e.w > b - 4) continue;
         put(e, px, top - e.h + (list === E.bush ? 3 : 4), h2(px, 9, s0) < 0.5);
       }
-    }
-  }
-  // a trunk that ends in view wears a crown: the leafy branches, lit for the playfield
-  if (art.man.fg && L.trunks) {
-    const crown = (name) => {
-      const e = art.man.fg[name], im = I[e.img];
-      if (!im._lit) { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const cg = c.getContext('2d'); cg.drawImage(im, 0, 0); cg.globalCompositeOperation = 'source-atop'; cg.fillStyle = 'rgba(64,124,130,0.45)'; cg.fillRect(0, 0, c.width, c.height); im._lit = c; }
-      return { e, im: im._lit };
-    };
-    for (const t of L.trunks) {
-      const cx0 = Math.round(t.x / 8), cy0 = Math.round(t.y / 8), cw = Math.round(t.w / 8);
-      if (cy0 <= 4) continue;                                    // runs off the top: no crown to see
-      const top = cy0 * C, l = cx0 * C, r = (cx0 + cw) * C;
-      const A = crown('branch_a'), B = crown('branch_b');
-      g.drawImage(A.im, l - A.e.w + 10, top - 6);
-      g.save(); g.translate(r - 10 + B.e.w, top - 10); g.scale(-1, 1); g.drawImage(B.im, 0, 0); g.restore();
-      g.drawImage(B.im, l + (r - l) / 2 - B.e.w / 2, top - B.e.h + 8);
     }
   }
   if (smooth) {

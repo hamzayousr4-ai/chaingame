@@ -91,15 +91,15 @@ export class Hero {
   // The chain is pulled from a steady point at the hero's side: what the physics
   // sees must not jump when the drawn pose changes (a swing pose puts the hands
   // overhead, 10 px higher: moving the rope's end with it yanked the hero about).
+  // The chain leaves from his hand in the frame being shown. When the hand moves
+  // (a new pose), the rope is lengthened or shortened by exactly how far the hand
+  // moved along it (see easeGrip), so the hand moves and the body never feels it.
   hand() {
-    const b = this.body;
+    const b = this.body, o = this.handOff;
+    if (o) return { x: b.x + o.x, y: b.y + b.hh + o.y };
     return { x: b.x + this.facing * 4, y: b.y - 2 };
   }
-  // Where the hand is in the drawn frame: the chain is drawn bending into it.
-  grip() {
-    const b = this.body, o = this.handOff;
-    return o ? { x: b.x + o.x, y: b.y + b.hh + o.y } : this.hand();
-  }
+  grip() { return this.hand(); }
 
   computeAim(input) {
     const h = this.hand();
@@ -303,12 +303,25 @@ export class Hero {
     this.landT = Math.max(0, this.landT - dt);
     this.mantleT = Math.max(0, (this.mantleT || 0) - dt);
     this.updateAnim(dt, swinging, hooked);
-    if (this.handTarget) {
-      const t = this.handTarget, o = this.handOff || (this.handOff = { x: t.x, y: t.y });
-      // a turn flips the hand at once; otherwise it follows the frames quickly
-      const k = Math.sign(o.x) !== Math.sign(t.x) && Math.abs(t.x) > 2 ? 1 : Math.min(1, dt * 25);
-      o.x += (t.x - o.x) * k; o.y += (t.y - o.y) * k;
-    }
+    this.easeGrip(dt);
+  }
+
+  // Move the grip toward the hand of the current frame, keeping the rope's far
+  // end exactly where it was: the rope length changes by the hand's move along it.
+  easeGrip(dt) {
+    if (!this.handTarget) return;
+    const t = this.handTarget, chain = this.world.chain;
+    if (!this.handOff) { this.handOff = { x: t.x, y: t.y }; return; }
+    const o = this.handOff, before = this.hand();
+    const k = Math.sign(o.x) !== Math.sign(t.x) && Math.abs(t.x) > 2 ? 1 : Math.min(1, dt * 25);
+    o.x += (t.x - o.x) * k; o.y += (t.y - o.y) * k;
+    const after = this.hand();
+    const live = chain.b && chain.b.kind === 'hero' && (chain.state === 'hooked' || chain.state === 'out' || chain.state === 'tethered' || chain.state === 'tetherOut');
+    if (!live) return;
+    const P = chain.heroPivot(), L = Math.hypot(P.x - before.x, P.y - before.y);
+    if (L < 1) return;
+    const ux = (P.x - before.x) / L, uy = (P.y - before.y) / L;
+    chain.len = Math.max(4, chain.len - ((after.x - before.x) * ux + (after.y - before.y) * uy));
   }
 
   // Which animation the hero is in. The renderer plays frames of this name;
