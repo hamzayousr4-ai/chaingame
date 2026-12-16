@@ -69,9 +69,9 @@ branch(149, 155, 6)                          # a lip off the tree's crown...
 at(150, 13, 'o')                             # ...with a chain and ring hanging from its edge
 # 6. the canopy (171-250): high branches and boughs
 trunk(196, 199, 9, H - 1); trunk(226, 229, 0, H - 1)
-branch(178, 195, 12); branch(200, 212, 16); at(206, 4, 'o')
+branch(178, 195, 12); branch(200, 212, 16); at(206, 6, 'o')
 branch(214, 225, 10); branch(230, 246, 14)
-rect(207, 2, 225, 3)                         # a high bough from the tree, the ring hangs from it
+branch(204, 225, 3)                          # a high bough from the tree, the ring hangs from it
 # 7. the low path (171-250): muddy ground under the canopy, pools between
 ground(173, 186, 49); ground(190, 210, 50); ground(214, 232, 49); ground(236, 250, 51)
 for x0, x1 in ((187, 189), (211, 213), (233, 235)): rect(x0, 53, x1, H - 1)   # pool beds

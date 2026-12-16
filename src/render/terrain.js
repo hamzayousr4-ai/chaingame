@@ -161,6 +161,8 @@ export function* drawTerrainSteps(canvas, L) {
   const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   // the painted tree kit (tools/process_trees.py), when the biome has it
   const TK = art && art.man.trees ? Object.fromEntries(Object.entries(art.man.trees).map(([k, v]) => [k, { ...v, px: pixels(art.img[v.img]) }])) : null;
+  // with the tree kit, a branch cell ('-') is drawn as a log growing from its trunk, not as earth
+  const isBranch = (cx, cy) => !!TK && at(cx, cy) === '-';
   // a column of the painted bark section for a trunk wpx wide: the section's own
   // left and right edges stay at the trunk's edges, its middle repeats back and forth
   const stretchCol = (u, wpx, pw, inset) => {
@@ -324,7 +326,7 @@ export function* drawTerrainSteps(canvas, L) {
   for (let cy = 1; cy < H; cy++) {
     let st = -1;
     for (let cx = 0; cx <= W; cx++) {
-      const ok = cx < W && solidC(cx, cy) && at(cx, cy) !== '=' && at(cx, cy) !== 'M' && !solidC(cx, cy - 1) && !':,;'.includes(at(cx, cy - 1)) && at(cx, cy - 1) !== ' ';
+      const ok = cx < W && solidC(cx, cy) && at(cx, cy) !== '=' && at(cx, cy) !== 'M' && !isBranch(cx, cy) && !solidC(cx, cy - 1) && !':,;'.includes(at(cx, cy - 1)) && at(cx, cy - 1) !== ' ';
       if (ok && st < 0) st = cx;
       if (!ok && st >= 0) { surfRuns.push({ y: cy, x0: st, x1: cx - 1 }); st = -1; }
     }
@@ -361,7 +363,7 @@ export function* drawTerrainSteps(canvas, L) {
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
     if (cx % (geo ? 40 : 1000) === 0) yield;
     const ch = at(cx, cy);
-    if (!SOLID.includes(ch) || ch === 'x') continue;
+    if (!SOLID.includes(ch) || ch === 'x' || isBranch(cx, cy)) continue;
     const oN = !solidC(cx, cy - 1) && at(cx, cy - 1) !== ':', oS = !solidC(cx, cy + 1), oW = !solidC(cx - 1, cy), oE = !solidC(cx + 1, cy);
     // an underside that rests on the masonry behind (a deck on its piers) is a joint, not
     // an exposed edge: it is not ragged, broken, rounded off or hung with roots and ivy
@@ -628,6 +630,7 @@ export function* drawTerrainSteps(canvas, L) {
   // the painted kit: roots where a trunk meets the ground, a crown on every trunk
   // whose top is in view, the canopy's underside over trunks that leave the top
   function paintedTrees() {
+    branches();
     const empty = (X, Y) => X >= 0 && Y >= 0 && X < CW && Y < CH && !D[(Y * CW + X) * 4 + 3];
     const inTrunk = (X, Y, t) => X >= t.cx0 * C && X < (t.cx0 + t.cw) * C && Y >= t.cy0 * C && Y < (t.cy0 + t.ch) * C;
     const FOG = [104, 158, 156];
@@ -670,7 +673,8 @@ export function* drawTerrainSteps(canvas, L) {
       // roots: the base piece, widened to the trunk, standing on the ground beside it
       let footY = -1;
       for (let yy = Math.min(H - 1, t.cy0 + t.ch - 1); yy > t.cy0; yy--) {
-        if ((solidC(t.cx0 - 1, yy + 1) && !solidC(t.cx0 - 1, yy)) || (solidC(t.cx0 + t.cw, yy + 1) && !solidC(t.cx0 + t.cw, yy))) { footY = (yy + 1) * C; break; }
+        const gnd = (x, y) => solidC(x, y) && !isBranch(x, y);   // real ground, not a branch
+        if ((gnd(t.cx0 - 1, yy + 1) && !solidC(t.cx0 - 1, yy)) || (gnd(t.cx0 + t.cw, yy + 1) && !solidC(t.cx0 + t.cw, yy))) { footY = (yy + 1) * C; break; }
       }
       if (footY > 0) {
         const P = TK.base, [n0, n1] = P.neck, neck = n1 - n0 + 1;
@@ -712,6 +716,75 @@ export function* drawTerrainSteps(canvas, L) {
         }
         // and crowns hanging just under it around the trunk, so the canopy has depth
 
+      }
+    }
+  }
+  // Branches: each run of branch cells is a log. Its top is the walking line; it is
+  // thick and flared where it grows from a trunk and tapers to a rounded tip with a
+  // few twigs. The bark is the painted section turned on its side (ridges along the
+  // branch, the lit rim on top), with moss along the top and strands hanging under.
+  function branches() {
+    const empty = (X, Y) => X >= 0 && Y >= 0 && X < CW && Y < CH && !D[(Y * CW + X) * 4 + 3];
+    const B = TK.bark, MOSS = hx('#2e7360', '#3d8467', '#5a9a72', '#86b783');
+    const isTrunk = (cx, cy) => cx >= 0 && cx < W && cy >= 0 && cy < H && trunkOf[cy * W + cx] >= 0;
+    for (let cy = 0; cy < H; cy++) {
+      let x0 = -1;
+      for (let cx = 0; cx <= W; cx++) {
+        const on = cx < W && isBranch(cx, cy);
+        if (on && x0 < 0) x0 = cx;
+        if (on || x0 < 0) continue;
+        const x1 = cx - 1; logRun(x0, x1, cy); x0 = -1;
+      }
+    }
+    function logRun(c0, c1, cy) {
+      const L = c0 * C, R = (c1 + 1) * C, top = cy * C, len = R - L;
+      const rootL = isTrunk(c0 - 1, cy) || isTrunk(c0 - 1, cy + 1), rootR = isTrunk(c1 + 1, cy) || isTrunk(c1 + 1, cy + 1);
+      // which way it grows: from the trunk side out; a run held at both ends is a bough
+      const dir = rootL && !rootR ? 1 : rootR && !rootL ? -1 : 0;
+      const seed = c0 * 7 + cy * 13;
+      for (let X = L - 2; X < R + 2; X++) {
+        const along = dir > 0 ? (X - L) / len : dir < 0 ? (R - X) / len : 0.35;   // 0 at the trunk, 1 at the tip
+        const dBase = dir > 0 ? X - L : dir < 0 ? R - X : 99;
+        let th = 32 - 14 * Math.max(0, Math.min(1, along));                        // thick at the trunk, thin at the tip
+        th += 12 * Math.max(0, 1 - dBase / 26);                                   // the flare into the trunk
+        th += (vnoise(X / 11, seed, s0 + 210) - 0.5) * 3;
+        // the free tip rounds off over its last few pixels
+        const dTip = dir > 0 ? R - X : dir < 0 ? X - L : 99;
+        if (dir === 0) { if (X - L < 3 || R - X < 3) th *= 0.85; }
+        let cut = 0;
+        if (dTip < 10) cut = 10 - dTip;
+        if (X < L || X >= R) { if (!(dir !== 0 && dTip < 0)) continue; }
+        const y0 = top + Math.round(cut * cut / 14), y1 = top + Math.round(th - cut * 0.9);
+        for (let Y = y0; Y <= y1; Y++) {
+          if (!empty(X, Y)) continue;
+          const v = (Y - top) / Math.max(4, th);                                  // 0 top .. 1 underside
+          const bx = Math.max(0, Math.min(B.w - 1, Math.round(v * (B.w - 1))));
+          const by = ((X + seed * 5) % B.h + B.h) % B.h;
+          let c = tkAt(B, bx, by) || tkAt(B, Math.round(B.w / 2), by) || BARK[2];
+          if (v > 0.72) c = shade(c, 0.78 - (v - 0.72) * 0.5);                      // the underside in shadow
+          if (Y - y0 < 2) c = MOSS[Math.floor(h2(X >> 1, Y, s0 + 211) * 3)];          // moss along the walkable top
+          set(X, Y, c);
+        }
+        // tufts of moss rising off the top here and there
+        if (h2(X, cy, s0 + 212) < 0.18 && X >= L && X < R) for (let k = 1; k <= 1 + Math.floor(h2(X, cy, s0 + 213) * 3); k++) if (empty(X, y0 - k)) set(X, y0 - k, MOSS[1 + (k & 1)]);
+        // moss hanging from the underside
+        if (h2(X, cy, s0 + 214) < 0.06 && X >= L && X < R) {
+          const n = 4 + Math.floor(h2(X, cy, s0 + 215) * 14);
+          for (let k = 1; k <= n; k++) if (empty(X, y1 + k)) set(X, y1 + k, MOSS[k < n - 2 ? 0 : 1]);
+        }
+      }
+      // twigs off the free tip, rising, each with a small cluster of leaves
+      if (dir !== 0) {
+        const tx = dir > 0 ? R - 6 : L + 5;
+        for (let i = 0; i < 3; i++) {
+          let x = tx, y = top + 4 + i * 3;
+          const ang = -0.35 - i * 0.35, n = 10 + i * 4;
+          for (let k = 0; k < n; k++) { x += dir * Math.cos(ang); y += Math.sin(ang); if (empty(Math.round(x), Math.round(y))) set(Math.round(x), Math.round(y), BARK[3]); }
+          for (let a = 0; a < 14; a++) {
+            const lx = Math.round(x + (h2(i, a, s0 + 216) - 0.5) * 8), ly = Math.round(y + (h2(i, a + 20, s0 + 217) - 0.6) * 6);
+            if (empty(lx, ly)) set(lx, ly, MOSS[Math.floor(h2(i, a + 40, s0 + 218) * 4)]);
+          }
+        }
       }
     }
   }
@@ -941,7 +1014,7 @@ export function* drawTerrainSteps(canvas, L) {
   for (let cy = 1; cy < H; cy++) {
     let s = -1;
     for (let cx = 0; cx <= W; cx++) {
-      const ok = cx < W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy - 1) && !':,;'.includes(at(cx, cy - 1)) && at(cx, cy - 1) !== ' ';
+      const ok = cx < W && solidC(cx, cy) && at(cx, cy) !== '=' && !isBranch(cx, cy) && !solidC(cx, cy - 1) && !':,;'.includes(at(cx, cy - 1)) && at(cx, cy - 1) !== ' ';
       if (ok && s < 0) s = cx;
       if (!ok && s >= 0) { runs.push({ y: cy, x0: s, x1: cx - 1 }); s = -1; }
     }
@@ -1070,7 +1143,7 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
       let s = -1;
       for (let cx = 0; cx <= G.W; cx++) {
         // only under stone overhangs: never under timber planks
-        const ok = cx < G.W && solidC(cx, cy) && at(cx, cy) !== '=' && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ' && at(cx, cy + 1) !== ',' && at(cx, cy + 1) !== ';';
+        const ok = cx < G.W && solidC(cx, cy) && at(cx, cy) !== '=' && !(art.man.trees && at(cx, cy) === '-') && !solidC(cx, cy + 1) && at(cx, cy + 1) !== ' ' && at(cx, cy + 1) !== ',' && at(cx, cy + 1) !== ';';
         if (ok && s < 0) s = cx;
         if (!ok && s >= 0) {
           const a = s * C, b = cx * C, y = (cy + 1) * C - 2;
