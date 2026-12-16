@@ -579,3 +579,12 @@ Merge `tuesday` into main once a human has played a generated run.
 - **Settle pass** (`src/gen/settle.js`, run on every generated level): standing things (shrines, lore, statues, braziers, candles, rubble, walking enemies) slide along their floor to the nearest spot with both feet on stone and clear air above, and off the Yard's ramps; hanging things (lanterns, banners) are shortened to the air they hang in, moved, or left out.
 - **Bats** no longer roost under the empty space past the Yard's edge (it is sky, not a ceiling).
 - **tests/placement-audit.mjs** (in run-all): 40 seeds x 6 biomes, 0 misplaced (was 264 over 30 seeds).
+
+
+## Geology (Dec 16)
+Natural ground (the Yard's earth, the Shaft's rock) is drawn from a per-run geological model, `src/render/geology.js`, defined in world space: `Run.level` gives each level an `origin` from its joins, so the same world point always draws the same rock, whichever level shows it (tests/geology-continuity.mjs).
+- **Soil profile** follows the real surface: topsoil (the painted texture as it was) with a ragged weathered change into rock.
+- **Stratigraphic column** per seed, from 4200 px above the Yard's ground to 3200 below: clays, tills and sands at ground level; coal measures, sandstones, shales and ironstone above and below; a thick limestone series higher in the hill; basalt flows and granite at its crown (the Shaft climbs through it). Each layer swells and thins sideways; some are lenses that pinch out.
+- **Structure:** irregular two-scale folding from 1D noise (no sine periods), a regional dip, a domain-warped boundary field on a world-aligned grid, and steep faults that offset every layer, their planes cracked, mineralised and crushed.
+- **Per-rock character:** bedding seams with lit lips, laminae, irregular joints (columnar in basalt), granite speckle, a fracture network of veins (quartz, calcite, copper) in the hard rocks; patchy boulder deposits (faceted stones) in tills and conglomerates; fossils (hand-drawn sprites) in shale and limestone; solution cavities with stalactites in limestone; crystals, geodes and ore nodules in granite and basalt.
+- **Rendering:** every rock pixel is the biome's painted ground texture recoloured through the layer's hand-picked 5-colour ramp (rank-mapped, flattened along the bedding for sediments); the rock darkens slowly with world depth; shading interpolates depth between cells (no block edges). Built lazily per row/column so the build stays sliced (worst step ~ the other biomes').

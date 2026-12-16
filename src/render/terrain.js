@@ -11,6 +11,7 @@
 // Rock darkens with its distance from open air, so a solid mass reads as volume.
 import { ART, pixels } from './assets.js';
 import { dressGround, plantBlades } from './grass.js';
+import { geologyFor, geologyView, rockPixel, placeFormations } from './geology.js';
 const C = 16;   // fine pixels per cell
 const SOLID = '#M-=x';
 
@@ -81,6 +82,19 @@ export function* drawTerrainSteps(canvas, L) {
   const art = ART[L.biome] && ART[L.biome].man.ground ? ART[L.biome] : null;
   const M = art ? { ...M0, body: 'art', cap: 'art', under: 'art', erode: 0 } : M0;
   const GT = art ? pixels(art.img['ground.png']) : null;
+  // geology (natural ground only): the run's cross-section of the earth, seen
+  // through this level's window onto world space
+  const GEO_BIOMES = { yard: { soil: true }, shaft: { soil: false } };
+  const GEO_TEX = { clay: 2, sand: 2, sandstone: 2, shale: 3, limestone: 2, coal: 3, ironstone: 2 };
+  const geo = GT && GEO_BIOMES[L.biome] && L.seed ? geologyView(geologyFor(L.seed), (L.origin || { x: 0 }).x, (L.origin || { y: 0 }).y, canvas.width, canvas.height) : null;
+  // the painted texture's lightness as a rank 0..1 (so every ramp is used evenly)
+  let texRank = null;
+  if (geo) {
+    const hist = new Uint32Array(256), n = GT.width * GT.height;
+    for (let i = 0; i < n; i++) hist[Math.round(GT.data[i * 4] * 0.3 + GT.data[i * 4 + 1] * 0.59 + GT.data[i * 4 + 2] * 0.11)]++;
+    texRank = new Float32Array(256); let acc = 0;
+    for (let v = 0; v < 256; v++) { texRank[v] = Math.min(0.999, (acc + hist[v] / 2) / n); acc += hist[v]; }
+  }
   const G = L.grid, W = G.W, H = G.H;
   const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? '#' : G.rows[y][x]);
   const solidC = (x, y) => SOLID.includes(at(x, y));
@@ -97,6 +111,16 @@ export function* drawTerrainSteps(canvas, L) {
       if (depth[k] > d + 1) { depth[k] = d + 1; q.push(nx, ny); }
     }
   }
+  // for every solid cell, the row where its column's solid run begins (the ground surface above it)
+  const colTop = new Int32Array(W * H);
+  for (let x = 0; x < W; x++) { let t = 0; for (let y = 0; y < H; y++) { if (!solidC(x, y) || at(x, y) === '=') t = y + 1; colTop[y * W + x] = t; } }
+  const DV = new Float32Array((W + 2) * (H + 2)).fill(6);           // cell depth, padded by one cell
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) DV[(y + 1) * (W + 2) + x + 1] = solidC(x, y) ? Math.min(6, depth[y * W + x]) : 0;
+  const depthSmooth = (X, Y) => {
+    const fx = X / C + 0.5, fy = Y / C + 0.5, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, k = j * (W + 2) + i;
+    if (i < 0 || j < 0 || i > W || j > H) return 6 * C;
+    return ((DV[k] * (1 - u) + DV[k + 1] * u) * (1 - v) + (DV[k + W + 2] * (1 - u) + DV[k + W + 3] * u) * v) * C;
+  };
   const g = canvas.getContext('2d');
   const img = g.getImageData(0, 0, canvas.width, canvas.height), D = img.data, CW = canvas.width, CH = canvas.height;
   const set = (x, y, c, a = 255) => { if (x < 0 || y < 0 || x >= CW || y >= CH) return; const i = (y * CW + x) * 4; D[i] = c[0]; D[i + 1] = c[1]; D[i + 2] = c[2]; D[i + 3] = a; };
@@ -156,7 +180,24 @@ export function* drawTerrainSteps(canvas, L) {
       }
       case 'art': {
         const i = (((Y % GT.height) + GT.height) % GT.height * GT.width + (((X % GT.width) + GT.width) % GT.width)) * 4;
-        return [GT.data[i], GT.data[i + 1], GT.data[i + 2]];
+        const tex = [GT.data[i], GT.data[i + 1], GT.data[i + 2]];
+        if (!geo) return tex;
+        // the soil profile under the open ground: topsoil, then a ragged change to rock
+        const cx = Math.floor(X / C), cy = Math.floor(Y / C);
+        // the surface above, blended toward the neighbouring column's (no steps in the soil line)
+        const fr = (X - cx * C) / C, nx = fr < 0.5 ? cx - 1 : cx + 1, wgt = Math.abs(fr - 0.5);
+        const t0 = colTop[cy * W + cx], t1 = nx >= 0 && nx < W && solidC(nx, cy) ? colTop[cy * W + nx] : t0;
+        const below = Y - (t0 * (1 - wgt) + t1 * wgt) * C;
+        const soil = GEO_BIOMES[L.biome].soil ? geo.G.soil + (vnoise(X / 40, 3, s0 + 90) - 0.5) * 16 : 3;
+        if (below < soil) return tex;
+        if (below < soil + 12 && h2(X, Y, s0 + 91) > (below - soil) / 12) return tex;
+        const sm = geo.sample(X, Y), k = (sm.L.ph * 97) | 0, st = GEO_TEX[sm.L.id] || 1;
+        // sedimentary rock: the painted grains flattened along the bedding
+        const tx = Math.floor((X + k * 3) / st), ty = Y + k;
+        const j = ((((ty % GT.height) + GT.height) % GT.height) * GT.width + (((tx % GT.width) + GT.width) % GT.width)) * 4;
+        const rc = rockPixel(geo, sm, texRank[Math.round(GT.data[j] * 0.3 + GT.data[j + 1] * 0.59 + GT.data[j + 2] * 0.11)]);
+        const dk = Math.max(0.6, Math.min(1, 1 - (sm.gy - geo.G.ref - 80) / 900));   // the rock darkens slowly with (world) depth
+        return [rc[0] * dk, rc[1] * dk, rc[2] * (dk * 0.9 + 0.1)];
       }
       default: return M.pal[0];
     }
@@ -252,7 +293,7 @@ export function* drawTerrainSteps(canvas, L) {
 
   // ---- 2. every solid cell, with depth, caps, undersides, rim light, rounding and erosion ----
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
-    if (cx === 0) yield;
+    if (cx % (geo ? 40 : 1000) === 0) yield;
     const ch = at(cx, cy);
     if (!SOLID.includes(ch) || ch === 'x') continue;
     const oN = !solidC(cx, cy - 1) && at(cx, cy - 1) !== ':', oS = !solidC(cx, cy + 1), oW = !solidC(cx - 1, cy), oE = !solidC(cx + 1, cy);
@@ -265,7 +306,9 @@ export function* drawTerrainSteps(canvas, L) {
       // distance to the nearest open edge (in fine px) for the shading
       let e = 99;
       if (oN) e = Math.min(e, py); if (oS) e = Math.min(e, C - 1 - py); if (oW) e = Math.min(e, px); if (oE) e = Math.min(e, C - 1 - px);
-      const dist = dep <= 1 ? (dep === 0 ? e : C + Math.min(e, 8)) : dep * C;
+      // (natural ground: distance from the air interpolated between cell centres, so the
+      // shading has no block edges)
+      const dist = geo ? Math.min(e, depthSmooth(X, Y)) : dep <= 1 ? (dep === 0 ? e : C + Math.min(e, 8)) : dep * C;
       // convex corners: round them off (into open air)
       const R = M.round;
       if (R) {
@@ -303,7 +346,7 @@ export function* drawTerrainSteps(canvas, L) {
         if (WX.moss && (lx === 0 || ly === 0) && e < 10 && h2(X >> 1, Y >> 1, s0 + 39) < 0.55) c = WX.moss;
       } else c = body(X, Y);
       // volume: darker the deeper inside the rock
-      c = shade(c, 0.36 + 0.64 * Math.max(0, 1 - dist / 40));
+      c = shade(c, geo ? 0.62 + 0.38 * Math.max(0, 1 - dist / 40) : 0.36 + 0.64 * Math.max(0, 1 - dist / 40));
       // moonlight from the upper left: lit open-left faces, shadowed open-right faces
       if (rs === null) {
         if (oW && px === 0) c = add(c, 18); else if (oW && px === 1) c = add(c, 7);
@@ -477,7 +520,7 @@ export function* drawTerrainSteps(canvas, L) {
       }
     }
   }
-  if (M0.smooth) yield* underground();
+  if (M0.smooth || geo) yield* underground();
   g.putImageData(img, 0, 0);
 
   // ---- the ground below the grass is not one texture: moss creeps down from the
@@ -492,7 +535,7 @@ export function* drawTerrainSteps(canvas, L) {
     const surfY = new Int32Array(CW).fill(-1);
     // 1. moss pockets: just under the surface, in patches, cooler and greener in shadow
     const mossD = [44, 62, 46], mossL = [70, 92, 56];
-    for (const r of surfRuns) {
+    for (const r of (M0.smooth ? surfRuns : [])) {
       if (at(r.x0, r.y) === 'M') continue;
       for (let X = r.x0 * C; X < (r.x1 + 1) * C; X++) {
         const sy = rampAt(X, r.y * C) ?? r.y * C;
@@ -509,7 +552,7 @@ export function* drawTerrainSteps(canvas, L) {
     }
     yield;
     // 2. roots: thin dark threads from the grass down into the soil
-    for (const r of surfRuns) {
+    for (const r of (M0.smooth ? surfRuns : [])) {
       if (at(r.x0, r.y) === 'M') continue;
       for (let X0 = r.x0 * C + 6 + Math.floor(h2(r.x0, r.y, s0 + 73) * 30); X0 < (r.x1 + 1) * C - 6; X0 += 26 + Math.floor(h2(X0, r.y, s0 + 74) * 60)) {
         let x = X0, y = Math.ceil(rampAt(X0, r.y * C) ?? r.y * C) + 3;
@@ -523,36 +566,13 @@ export function* drawTerrainSteps(canvas, L) {
       }
     }
     yield;
-    // 3. buried stones, bigger and darker the deeper they lie
-    const rock = M0.rock || pierPal;
-    for (let cy = 1; cy < H - 1; cy++) {
-      if ((cy & 3) === 0) yield;
-      for (let cx = 1; cx < W - 1; cx += 2) {
-        const dp = depth[cy * W + cx];
-        if (dp < 2 || dp > 4 || !earthCell(cx, cy) || h2(cx, cy, s0 + 80) > 0.2) continue;
-        const rx = 5 + Math.floor(h2(cx, cy, s0 + 81) * (4 + dp * 2)), ry = Math.max(4, Math.round(rx * (0.55 + h2(cy, cx, s0 + 82) * 0.3)));
-        const ox = cx * C + Math.floor(h2(cx, cy, s0 + 83) * C * 1.5), oy = cy * C + Math.floor((h2(cy, cx, s0 + 84) - 0.5) * C * 1.6);
-        // the whole stone must sit inside earth (corners checked) and stay clear of the air
-        let ok = true;
-        for (const [dx, dy] of [[-rx - 3, -ry - 3], [rx + 3, -ry - 3], [-rx - 3, ry + 3], [rx + 3, ry + 3], [0, -ry - 4]]) if (!earthCell(Math.floor((ox + dx) / C), Math.floor((oy + dy) / C)) || !opaque(ox + dx, oy + dy)) { ok = false; break; }
-        if (!ok) continue;
-        const base = mix(rock[Math.floor(h2(cx, cy, s0 + 85) * rock.length)], [70, 54, 58], 0.3 + h2(cy, cx, s0 + 88) * 0.3);
-        const dk = 0.4 + 0.4 * Math.max(0, 1 - ((dp - 1) * C) / 48);              // the same depth falloff as the soil around it
-        for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++) {
-          // a lumpy ellipse
-          const q = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) + (vnoise((ox + dx) / 4, (oy + dy) / 4, s0 + 86) - 0.5) * 0.18;
-          if (q > 1) continue;
-          let c = base;
-          const lit = -(dx / rx) - (dy / ry);
-          if (q > 0.8) c = shade(c, 0.58);                                     // its darker rim (no black outline)
-          else if (lit > 0.55) c = add(c, 22);
-          else if (lit > 0.2) c = add(c, 8);                                   // lit shoulder, a little warmer
-          else if (lit < -0.6) c = mix(shade(c, 0.78), [40, 44, 64], 0.2);       // shadow side, cooler
-          if (q < 0.8 && h2(ox + dx, oy + dy, s0 + 87) < 0.05) c = add(c, -10);  // grain
-          set(ox + dx, oy + dy, shade(c, dk));
-        }
-        cx += 2 + Math.floor(h2(cx, cy, s0 + 89) * 4);
-      }
+    // 3. the geology's formations: cavities, boulders, fossils, crystals
+    if (geo) {
+      const rockAt = (X, Y) => { const cx = Math.floor(X / C), cy = Math.floor(Y / C); return opaque(X, Y) && at(cx, cy) === '#' && depth[cy * W + cx] >= 1 && Y - colTop[cy * W + cx] * C > 14; };
+      const q = [];
+      const it = placeFormations(geo, { CW, CH, isRock: rockAt, get, set, shade, yieldEvery: 40, tick: () => {} });
+      for (let r = it.next(); !r.done; r = it.next()) yield;
+      void q;
     }
   }
 

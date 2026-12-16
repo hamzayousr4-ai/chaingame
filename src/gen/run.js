@@ -12,7 +12,18 @@ export class Run {
   get biome() { return BIOMES[this.depth]; }
   get last() { return this.depth >= BIOMES.length - 1; }
   level(depth = this.depth) {
-    if (!this.levels[depth]) this.levels[depth] = generateBiome(this.seed, depth);
+    if (!this.levels[depth]) {
+      const L = generateBiome(this.seed, depth);
+      // where this level sits in one shared world space (game px): the joins line
+      // up cell for cell, so anything defined in world space (the geology) runs on
+      // unbroken from one biome into the next
+      L.origin = { x: 0, y: 0 };
+      if (depth > 0) {
+        const P = this.level(depth - 1);
+        if (P.join && P.join.out && L.join && L.join.in) L.origin = { x: P.origin.x + (P.join.out.gx - L.join.in.gx) * 8, y: P.origin.y + (P.join.out.gy - L.join.in.gy) * 8 };
+      }
+      this.levels[depth] = L;
+    }
     return this.levels[depth];
   }
   // the next biome, generated ahead (its art is built while you play this one)
