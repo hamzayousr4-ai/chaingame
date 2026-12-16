@@ -1,4 +1,6 @@
 import { HEADS } from '../game/config.js';
+import { paintHead } from '../render/render.js';
+import { bladeFor } from '../render/sprites.js';
 // Menus (DOM, kept quiet): title, pause, controls, game over, and the hidden
 // tuning panel. The in-game HUD is drawn in pixels by render/hud.js.
 import { CFG, DEFAULTS, saveTuning, resetTuning } from '../game/config.js';
@@ -57,16 +59,19 @@ export class UI {
         <div class="t-hint">Esc / Start: controls</div>
       </div>
       <div class="heads screen hidden">
-        <div class="h-title">Choose your chain's head</div>
-        <div class="h-sub">each is strongest at something different. more are found in the world.</div>
-        <div class="menu h-cards">${Object.entries(HEADS).map(([id, H]) => `
-          <button data-a="head:${id}" class="h-card">
+        <div class="h-title">Choose your chain</div>
+        <div class="h-rule"><i></i><b></b><i></i><b></b><i></i><b></b><i></i></div>
+        <div class="h-sub">each is strongest at something different &middot; more are found in the world</div>
+        <div class="menu h-cards">${Object.entries(HEADS).map(([id, H], n) => `
+          <button data-a="head:${id}" class="h-card" data-head="${id}">
+            <span class="h-key">${n + 1}</span>
+            <canvas class="h-art" width="144" height="112"></canvas>
             <span class="h-name">${H.name}</span>
             <span class="h-line">${H.line}</span>
-            <span class="h-pros">${H.pros.map((x) => '+ ' + x).join('<br>')}</span>
-            <span class="h-cons">${H.cons.map((x) => '- ' + x).join('<br>')}</span>
+            <span class="h-stats">${Object.entries(H.stats).map(([k, v]) => `<span class="h-stat"><em>${k}</em><span class="h-pips">${'<i class="on"></i>'.repeat(v)}${'<i></i>'.repeat(5 - v)}</span></span>`).join('')}</span>
+            <span class="h-pick">choose</span>
           </button>`).join('')}</div>
-        <div class="menu"><button data-a="title">Back</button></div>
+        <div class="menu h-back"><button data-a="title">Back</button></div>
       </div>
       <div class="pause screen hidden">
         <div class="p-title">Paused</div>
@@ -93,6 +98,12 @@ export class UI {
       </div>`;
     this.title = root.querySelector('.title');
     this.heads = root.querySelector('.heads');
+    this.headArt = [...root.querySelectorAll('.h-card')].map((b) => ({ id: b.dataset.head, cv: b.querySelector('canvas'), card: b }));
+    window.addEventListener('keydown', (e) => {
+      if (this.screen !== 'heads') return;
+      const k = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+      if (k >= 0 && this.headArt[k]) { e.preventDefault(); this.onButton('head:' + this.headArt[k].id); }
+    });
     this.pause = root.querySelector('.pause');
     this.over = root.querySelector('.over');
     this.tuning = root.querySelector('.tuning');
@@ -160,12 +171,47 @@ export class UI {
     this.setScreen('over');
   }
 
+  // the picker's previews: each head drawn by the game's own code, moving as it would
+  animateHeads() {
+    const step = (ts) => {
+      if (this.screen !== 'heads') { this.headAnim = null; return; }
+      const t = ts / 1000;
+      for (const { id, cv, card } of this.headArt) {
+        const g = cv.getContext('2d'), hot = card.matches(':hover');
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
+        // everything at 2x, so all three keep the same pixel size
+        g.setTransform(2, 0, 0, 2, 0, 0); g.imageSmoothingEnabled = false;
+        const sway = Math.sin(t * (hot ? 4 : 1.6) + id.length) * (hot ? 0.3 : 0.15);
+        const hx = 46, hy = 30 + Math.sin(sway) * 8;
+        // the chain coming in from the left: interlocking links, face-on and edge-on
+        const n = 7, end = id === 'scythe' ? hx - 3 : hx - 12;
+        for (let i = 0; i < n; i++) {
+          const u = i / n, lx = 2 + (end - 2) * u, ly = 12 + (hy - 12) * u + Math.sin(u * Math.PI) * 5;
+          if (i % 2 === 0) {
+            for (let a = 0; a < 16; a++) { const q = a / 16 * Math.PI * 2; g.fillStyle = Math.sin(q) < -0.3 ? '#c9c4d4' : Math.sin(q) > 0.4 ? '#3a353e' : '#8d8790'; g.fillRect(Math.round(lx + Math.cos(q) * 3), Math.round(ly + Math.sin(q) * 2), 1, 1); }
+          } else { g.fillStyle = '#5e5862'; g.fillRect(Math.round(lx - 2), Math.round(ly), 5, 1); g.fillStyle = '#a7a0a8'; g.fillRect(Math.round(lx - 2), Math.round(ly - 1), 4, 1); }
+        }
+        const ang = Math.atan2(hy - 12, hx - 12) * 0.6 + sway * 0.6;
+        if (id === 'scythe') {
+          const spr = bladeFor(ang, 1);
+          g.drawImage(spr, Math.round(hx - 20), Math.round(hy - 20), 40, 40);
+        } else {
+          g.setTransform(2, 0, 0, 2, Math.round(hx) * 2, Math.round(hy) * 2);
+          paintHead(g, id, ang, 1, t * (hot ? 1.6 : 0.6));
+        }
+      }
+      this.headAnim = requestAnimationFrame(step);
+    };
+    this.headAnim = requestAnimationFrame(step);
+  }
+
   setScreen(name) {
     this.screen = name;
     this.title.classList.toggle('hidden', name !== 'title');
     this.pause.classList.toggle('hidden', name !== 'pause');
     this.over.classList.toggle('hidden', name !== 'over');
     this.heads.classList.toggle('hidden', name !== 'heads');
+    if (name === 'heads' && !this.headAnim) this.animateHeads();
     if (name !== 'pause') this.controls.classList.add('hidden');
     this.root.classList.toggle('interactive', name !== 'none');
   }

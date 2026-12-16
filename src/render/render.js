@@ -37,6 +37,52 @@ export function selOut(canvas) {
 // Generated sprites (one painted pose each). Poses are made by moving that one
 // drawing: a step bob, leaning (shear) into windups and lunges, squash on
 // impact, a flap for wings. Until they load, the code-painted sprites are used.
+
+// The Hook and the Iron Mauler, painted around the origin in fine pixels, turned to
+// 'ang' (the chain's direction). Shared by the game and the head picker.
+export function paintHead(g, kind, ang, flip, time) {
+    const P = (px, py, c, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(px, py, w, h); };
+    if (kind === 'hook') {
+      // the Hook: a thick J of dark bronze, a bright copper point, a barb
+      g.rotate(ang); if (flip < 0) g.scale(1, -1);
+      const BZ = ['#2a1a10', '#5a3a1e', '#8a5a2c', '#c08440', '#f0c070'];
+      for (let i = -11; i <= 3; i++) { P(i, -2, BZ[3]); P(i, -1, BZ[2]); P(i, 0, BZ[2]); P(i, 1, BZ[1]); P(i, 2, BZ[0]); }   // shank, 5 thick
+      for (let k = 0; k < 4; k++) P(-13, -3 + k * 2, BZ[3], 2, 1);  // the eye's wraps
+      P(-14, -3, BZ[0], 1, 7);
+      for (let a = 0; a <= 20; a++) {                                // the bend, thick and shaded
+        const q = -Math.PI / 2 + (a / 20) * Math.PI;
+        for (let r = 5; r <= 9; r++) {
+          const px = Math.round(3 + Math.cos(q) * r), py = Math.round(7 + Math.sin(q) * r);
+          P(px, py, r === 9 ? BZ[0] : r === 5 ? BZ[4] : BZ[r === 6 ? 3 : 2]);
+        }
+      }
+      for (let i = 0; i < 9; i++) { const px = 3 - i, py = 16 - Math.floor(i * 0.55); P(px, py, i < 3 ? '#ffe0a0' : BZ[3]); P(px, py + 1, BZ[1]); }   // the point curling back
+      P(-6, 11, '#ffe0a0'); P(-5, 12, BZ[3]); P(-4, 13, BZ[2]);          // barb
+    } else {
+      // the Iron Mauler, 1.5x: a near-black iron ball, long bone-white spikes, an iron
+      // collar where the chain is riveted on; it turns as it goes
+      g.rotate(ang);
+      for (let i = -15; i <= -9; i++) { P(i, -2, '#4a4652', 1, 4); P(i, -2, '#7a7684'); }   // collar
+      g.rotate(time * 5 * (flip || 1));
+      const R = 11;
+      for (let k = 0; k < 10; k++) {
+        const q = (k / 10) * Math.PI * 2, c = Math.cos(q), s2 = Math.sin(q);
+        for (let i = R - 1; i < R + 8; i++) {
+          const wdt = i < R + 3 ? 2 : 1;
+          P(Math.round(c * i - (wdt > 1 ? s2 : 0)), Math.round(s2 * i + (wdt > 1 ? c : 0)), i > R + 5 ? '#f4efe0' : '#c8c0aa');
+          if (wdt > 1) P(Math.round(c * i), Math.round(s2 * i), '#8e8670');
+        }
+      }
+      for (let py = -R; py <= R; py++) for (let px = -R; px <= R; px++) {
+        const d = px * px + py * py; if (d > R * R) continue;
+        const lit = (-px - py) / (R * 1.4);
+        P(px, py, d > (R - 1) * (R - 1) ? '#08070a' : lit > 0.5 ? '#5e5a66' : lit > 0.1 ? '#3a3742' : lit > -0.4 ? '#24222a' : '#141218');
+      }
+      P(-5, -6, '#c8c4d0', 3, 1); P(-6, -5, '#9894a2', 2, 1); P(-4, -7, '#e8e4ee');   // a glint
+      for (const [rx, ry] of [[4, 3], [-2, 6], [6, -3]]) P(rx, ry, '#4e4a56');          // rivets
+    }
+}
+
 // ---- the forest's creatures, built in code (fine pixels, facing right, feet at the bottom centre) ----
 const CREATURE = new Map();
 function creatureSprite(look, pose, frame, white) {
@@ -838,46 +884,7 @@ export class Renderer {
     const g = this.g, cam = this.world.camera;
     g.save();
     g.setTransform(1, 0, 0, 1, Math.round((x + this.world.camera.ox) * RS), Math.round((y + cam.oy) * RS));
-    const P = (px, py, c, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(px, py, w, h); };
-    if (kind === 'hook') {
-      // the Hook: a thick J of dark bronze, a bright copper point, a barb
-      g.rotate(ang); if (flip < 0) g.scale(1, -1);
-      const BZ = ['#2a1a10', '#5a3a1e', '#8a5a2c', '#c08440', '#f0c070'];
-      for (let i = -11; i <= 3; i++) { P(i, -2, BZ[3]); P(i, -1, BZ[2]); P(i, 0, BZ[2]); P(i, 1, BZ[1]); P(i, 2, BZ[0]); }   // shank, 5 thick
-      for (let k = 0; k < 4; k++) P(-13, -3 + k * 2, BZ[3], 2, 1);  // the eye's wraps
-      P(-14, -3, BZ[0], 1, 7);
-      for (let a = 0; a <= 20; a++) {                                // the bend, thick and shaded
-        const q = -Math.PI / 2 + (a / 20) * Math.PI;
-        for (let r = 5; r <= 9; r++) {
-          const px = Math.round(3 + Math.cos(q) * r), py = Math.round(7 + Math.sin(q) * r);
-          P(px, py, r === 9 ? BZ[0] : r === 5 ? BZ[4] : BZ[r === 6 ? 3 : 2]);
-        }
-      }
-      for (let i = 0; i < 9; i++) { const px = 3 - i, py = 16 - Math.floor(i * 0.55); P(px, py, i < 3 ? '#ffe0a0' : BZ[3]); P(px, py + 1, BZ[1]); }   // the point curling back
-      P(-6, 11, '#ffe0a0'); P(-5, 12, BZ[3]); P(-4, 13, BZ[2]);          // barb
-    } else {
-      // the Iron Mauler, 1.5x: a near-black iron ball, long bone-white spikes, an iron
-      // collar where the chain is riveted on; it turns as it goes
-      g.rotate(ang);
-      for (let i = -15; i <= -9; i++) { P(i, -2, '#4a4652', 1, 4); P(i, -2, '#7a7684'); }   // collar
-      g.rotate(this.world.time * 5 * (flip || 1));
-      const R = 11;
-      for (let k = 0; k < 10; k++) {
-        const q = (k / 10) * Math.PI * 2, c = Math.cos(q), s2 = Math.sin(q);
-        for (let i = R - 1; i < R + 8; i++) {
-          const wdt = i < R + 3 ? 2 : 1;
-          P(Math.round(c * i - (wdt > 1 ? s2 : 0)), Math.round(s2 * i + (wdt > 1 ? c : 0)), i > R + 5 ? '#f4efe0' : '#c8c0aa');
-          if (wdt > 1) P(Math.round(c * i), Math.round(s2 * i), '#8e8670');
-        }
-      }
-      for (let py = -R; py <= R; py++) for (let px = -R; px <= R; px++) {
-        const d = px * px + py * py; if (d > R * R) continue;
-        const lit = (-px - py) / (R * 1.4);
-        P(px, py, d > (R - 1) * (R - 1) ? '#08070a' : lit > 0.5 ? '#5e5a66' : lit > 0.1 ? '#3a3742' : lit > -0.4 ? '#24222a' : '#141218');
-      }
-      P(-5, -6, '#c8c4d0', 3, 1); P(-6, -5, '#9894a2', 2, 1); P(-4, -7, '#e8e4ee');   // a glint
-      for (const [rx, ry] of [[4, 3], [-2, 6], [6, -3]]) P(rx, ry, '#4e4a56');          // rivets
-    }
+    paintHead(g, kind, ang, flip, this.world.time);
     g.restore();
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
   }
