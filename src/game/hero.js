@@ -293,6 +293,7 @@ export class Hero {
     if (this.skidding && Math.random() < dt * 30) { w.particles.dust(b.x, b.y + b.hh, 1, 40); sfx.scrape(Math.abs(b.vx) * 0.6); }
     this.climbKick = Math.max(0, (this.climbKick || 0) - dt);
     this.landT = Math.max(0, this.landT - dt);
+    this.mantleT = Math.max(0, (this.mantleT || 0) - dt);
     this.updateAnim(dt, swinging, hooked);
   }
 
@@ -311,8 +312,10 @@ export class Hero {
     else if (this.climbKick > 0) a = 'climb';
     else if (this.wallKick > 0) a = 'wallKick';
     else if (this.roll > 0) a = 'roll';
+    else if ((this.mantleT || 0) > 0) a = 'mantle';
     else if (b.onGround) {
-      if (this.landT > 0) a = 'land';
+      if (this.slamBounce > 0) a = 'slamLand';
+      else if (this.landT > 0) a = 'land';
       else if (this.sliding) a = 'slide';
       else if (this.skidding) a = 'skid';
       else if (Math.abs(b.vx) > CFG.heroRun * 1.15) a = 'sprint';
@@ -419,7 +422,7 @@ export class Hero {
         const box = { x: nx - b.hw, y: ny - b.hh, w: b.hw * 2, h: b.hh * 2 };
         if (w.staticSolids.some((o) => o !== s && box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y)) continue;
         b.x = nx; b.y = ny; b.vy = 0; b.vx = dir * Math.max(Math.abs(b.vx), 60);
-        b.onGround = true; this.wasGround = true; this.squash = 0.12;
+        b.onGround = true; this.wasGround = true; this.squash = 0.12; this.mantleT = 0.17;
         w.particles.dust(b.x, b.y + b.hh, 3, 25);
         sfx.land(300);
         return;

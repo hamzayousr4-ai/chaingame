@@ -11,9 +11,9 @@ from PIL import Image
 ROOT = os.path.join(os.path.dirname(__file__), '..', 'art', 'generated', 'hero')
 TARGET_H = 46            # standing hero height in fine px (hitbox is 40 + hair)
 # sheet -> (cols, rows); anims: name -> (sheet, [(row, col), ...], fps, loop)
-SHEETS = {'sheet1': [8] * 6, 'sheet1b': [6, 8, 8, 4, 4], 'sheet2': [4, 2, 3, 3, 3, 4]}   # frames in each row
+SHEETS = {'sheet1': [8] * 6, 'sheet1b': [6, 8, 8, 4, 4], 'sheet2': [4, 2, 3, 3, 3, 4], 'sheet3': [4, 5, 3, 4, 4, 3]}   # frames in each row
 # the standing frame each sheet is scaled by (its height = TARGET_H)
-REF = {'sheet1': [(0, c) for c in range(8)], 'sheet1b': [(0, c) for c in range(6)], 'sheet2': [(3, 2)]}
+REF = {'sheet1': [(0, c) for c in range(8)], 'sheet1b': [(0, c) for c in range(6)], 'sheet2': [(3, 2)], 'sheet3': [(0, 0)]}
 ANIMS = {
   'idle':   ('sheet1b', [(0, c) for c in range(6)], 6, True),
   'run':    ('sheet1b', [(1, c) for c in range(8)], 12, True),
@@ -22,10 +22,18 @@ ANIMS = {
   'apex':   ('sheet2', [(1, c) for c in range(2)], 6, True),
   'fall':   ('sheet2', [(2, c) for c in range(3)], 8, True),
   'land':   ('sheet2', [(3, c) for c in range(3)], 16, False),
-  'wallSlide': ('sheet2', [(4, c) for c in range(3)], 6, True),
+  'wallSlide': ('sheet2', [(4, 0), (4, 1)], 5, True),
   'wallKick':  ('sheet2', [(5, c) for c in range(4)], 18, False),
   'skid':   ('sheet1b', [(3, c) for c in range(4)], 10, False),
   'slide':  ('sheet1b', [(4, c) for c in range(4)], 12, False),
+  'throw':  ('sheet3', [(0, c) for c in range(4)], 16, False),
+  'swing':  ('sheet3', [(1, c) for c in range(5)], 1, False),      # picked by swing angle, not time
+  'zip':    ('sheet3', [(2, c) for c in range(3)], 10, False),
+  'slamWind': ('sheet3', [(3, 0), (3, 1)], 14, False),
+  'slam':   ('sheet3', [(3, 2)], 1, False),
+  'slamLand': ('sheet3', [(3, 3)], 1, False),
+  'mantle': ('sheet3', [(4, 2), (4, 3)], 12, False),
+  'hurt':   ('sheet3', [(5, c) for c in range(3)], 12, False),
   'turn':   ('sheet1', [(4, c) for c in range(8)], 12, False),
   'idle2':  ('sheet1', [(5, c) for c in range(8)], 6, True),
 }
@@ -62,9 +70,13 @@ def unwall(im):
             y += 1
     return im
 
+def unledge(im):
+    t = im.transpose(Image.Transpose.TRANSPOSE); unwall(t)
+    return t.transpose(Image.Transpose.TRANSPOSE)
+
 sheets = {}
 for name in SHEETS:
-    sheets[name] = unwall(key(Image.open(os.path.join(ROOT, 'src', name + '.png'))))
+    sheets[name] = unledge(unwall(key(Image.open(os.path.join(ROOT, 'src', name + '.png')))))
 
 def bands(mask, axis, n):
     # split along an axis at the empty gaps: the n largest runs of filled lines
@@ -89,14 +101,74 @@ for name, counts in SHEETS.items():
         strip = A.crop((0, y0, im.width, y1))
         GRID[name].append([(x0, y0, x1, y1) for (x0, x1) in bands(strip, 0, cols)])
 
+def figure_only(im):
+    # keep the figure: the biggest connected blob and anything sizeable touching
+    # near it; drop loose specks (speed lines, dust puffs, stars) and thin rope
+    W, H = im.size; A = im.getchannel('A').load(); seen = [[0] * W for _ in range(H)]; comps = []
+    for y in range(H):
+        for x in range(W):
+            if A[x, y] and not seen[y][x]:
+                st, pts = [(x, y)], []; seen[y][x] = 1
+                while st:
+                    a, b = st.pop(); pts.append((a, b))
+                    for dx in (-1, 0, 1):
+                        for dy in (-1, 0, 1):
+                            u, v = a + dx, b + dy
+                            if 0 <= u < W and 0 <= v < H and A[u, v] and not seen[v][u]: seen[v][u] = 1; st.append((u, v))
+                comps.append(pts)
+    if not comps: return im
+    big = max(len(c) for c in comps); px = im.load()
+    for c in comps:
+        if len(c) < big * 0.25:
+            for (a, b) in c: px[a, b] = (0, 0, 0, 0)
+    return im
+
+def unrope(im, scale):
+    # a rope drawn above the hands (swing poses): trim top rows no wider than a rope
+    W, H = im.size; px = im.load()
+    for y in range(H):
+        n = sum(1 for x in range(W) if px[x, y][3])
+        if n == 0: continue
+        if n > scale * 2.4: break
+        for x in range(W): px[x, y] = (0, 0, 0, 0)
+    return im
+
+from PIL import ImageFilter
+def unchain(im, scale, f=2.2):
+    # The generator drew a coiled chain in his hand in nearly every frame; the game
+    # draws the real chain, so it goes. The chain is a strand much thinner than any
+    # limb: open the silhouette (erode then grow back) at about an arm's width, and
+    # what disappears is thin. Thin parts that aren't scarf cream (the scarf tails
+    # are thin too) and aren't hair (the top fifth) are removed.
+    A = im.getchannel('A').point(lambda a: 255 if a else 0)
+    k = max(3, int(scale * f) | 1)
+    opened = A.filter(ImageFilter.MinFilter(k)).filter(ImageFilter.MaxFilter(k))
+    W, H = im.size; px = im.load(); O = opened.load(); M = A.load()
+    b = A.getbbox()
+    if not b: return im
+    top = b[1] + (b[3] - b[1]) * 0.2
+    cream = lambda p: p[0] > 150 and p[1] > 130 and p[0] - p[2] > 25 and p[1] - p[2] > 12
+    for y in range(H):
+        if y < top: continue
+        for x in range(W):
+            if M[x, y] and not O[x, y] and not cream(px[x, y]): px[x, y] = (0, 0, 0, 0)
+    return im
+
 def cell(sheet, r, c):
     x0, y0, x1, y1 = GRID[sheet][r][c]
-    return sheets[sheet].crop((x0, y0, x1, y1))
+    im = figure_only(sheets[sheet].crop((x0, y0, x1, y1)))
+    sc = SCALES.get(sheet, 4.6)
+    if sheet == 'sheet3' and r == 1: im = unrope(im, sc)
+    f = 3.0 if (sheet == 'sheet1b' and r >= 3) else 2.2   # coils lying on the floor are fatter
+    return figure_only(unchain(im, sc, f))
 
 # scale from the idle frames' height
 SCALES = {}
+def rawcell(sheet, r, c):
+    x0, y0, x1, y1 = GRID[sheet][r][c]
+    return figure_only(sheets[sheet].crop((x0, y0, x1, y1)))
 for name, counts in SHEETS.items():
-    hs = [bbox(cell(name, r, c))[3] - bbox(cell(name, r, c))[1] for r, c in REF[name]]
+    hs = [bbox(rawcell(name, r, c))[3] - bbox(rawcell(name, r, c))[1] for r, c in REF[name]]
     SCALES[name] = (sum(hs) / len(hs)) / TARGET_H
 print('source px per fine px:', {k: round(v, 2) for k, v in SCALES.items()})
 

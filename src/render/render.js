@@ -59,7 +59,7 @@ import { drawProp, HERO } from './assets.js';
 const HERO_FALLBACK = {
   wallSlide: ['wallSlide', 'fall'], climb: ['climb', 'wallSlide', 'rise'], wallKick: ['wallKick', 'rise'], roll: ['roll', 'land'],
   swing: ['swing', 'apex'], zip: ['zip', 'apex'], slam: ['slam', 'fall'], slamWind: ['slamWind', 'land'],
-  throw: ['throw', 'idle'], hurt: ['hurt', 'skid'], slide: ['slide', 'land'], skid: ['skid', 'land'],
+  throw: ['throw', 'idle'], hurt: ['hurt', 'skid'], slamLand: ['slamLand', 'land'], mantle: ['mantle', 'land'], slide: ['slide', 'land'], skid: ['skid', 'land'],
 };
 function heroFrame(hero) {
   const names = HERO_FALLBACK[hero.anim] || [hero.anim, 'idle'];
@@ -71,6 +71,12 @@ function heroFrame(hero) {
   let i;
   if (hero.anim === 'run' || hero.anim === 'sprint') i = Math.floor((hero.runPhase / (Math.PI * 2)) * n) % n;
   else if (hero.anim === 'roll' || hero.anim === 'slam') i = n - 1;
+  else if (hero.anim === 'swing' && A === HERO.anims.swing) {
+    // the frame follows where you hang in the swing: far back, under, far forward
+    const p = hero.world.chain.heroPivot(), b = hero.body;
+    const t = (b.x - p.x) / Math.max(10, Math.hypot(b.x - p.x, b.y - p.y)) * hero.facing;
+    i = Math.max(0, Math.min(n - 1, Math.round((t + 0.75) / 1.5 * (n - 1))));
+  }
   else { i = Math.floor(hero.animT * A.fps); i = A.loop ? i % n : Math.min(n - 1, i); }
   const f = A.frames[(i + n) % n];
   f.wall = A === HERO.anims.wallSlide || (A === HERO.anims.wallKick && i < 2);
