@@ -4,10 +4,14 @@
 import os, json, base64
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 out = {}
-for b in ['yard', 'bridge', 'props']:
-    d = os.path.join(root, 'art/generated', b)
+# every processed set (a folder with a manifest); the raw sources in src/ are not shipped
+gen = os.path.join(root, 'art/generated')
+for b in sorted(os.listdir(gen)):
+    d = os.path.join(gen, b)
+    if not os.path.isfile(os.path.join(d, 'manifest.json')): continue
     for f in sorted(os.listdir(d)):
         p = os.path.join(d, f); k = f'art/generated/{b}/{f}'
+        if not os.path.isfile(p): continue
         if f.endswith('.png'): out[k] = 'data:image/png;base64,' + base64.b64encode(open(p, 'rb').read()).decode()
         elif f.endswith('.json'): out[k] = json.load(open(p))
 with open(os.path.join(root, 'src/render/art-data.js'), 'w') as fh:
