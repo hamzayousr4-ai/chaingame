@@ -39,6 +39,7 @@ export function loadBiomeArt(biome) {
     if (man.back) names.add('back.png');
     for (const f of Object.values(man.fg || {})) names.add(f.img);
     if (man.bark) names.add(man.bark.img);
+    for (const v of Object.values(man.trees || {})) names.add(v.img);
     for (const list of Object.values(man.edges || {})) for (const e of list) names.add(e.img);
     const img = {};
     await Promise.all([...names].map((n) => loadImg(dir + n).then((i) => { img[n] = i; })));

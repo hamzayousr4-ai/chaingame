@@ -159,8 +159,42 @@ export function* drawTerrainSteps(canvas, L) {
     return c;
   };
   const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  // the painted tree kit (tools/process_trees.py), when the biome has it
+  const TK = art && art.man.trees ? Object.fromEntries(Object.entries(art.man.trees).map(([k, v]) => [k, { ...v, px: pixels(art.img[v.img]) }])) : null;
+  // a column of the painted bark section for a trunk wpx wide: the section's own
+  // left and right edges stay at the trunk's edges, its middle repeats back and forth
+  const stretchCol = (u, wpx, pw, inset) => {
+    const half = Math.floor(pw / 2);
+    if (u < half) return u;
+    if (wpx - 1 - u < pw - half) return pw - (wpx - u);
+    const m0 = inset, m1 = pw - inset, span = m1 - m0, k = (u - half) % (2 * span);
+    return m0 + (k < span ? k : 2 * span - 1 - k);
+  };
+  const tkAt = (piece, x, y) => {
+    if (x < 0 || y < 0 || x >= piece.w || y >= piece.h) return null;
+    const i = (y * piece.w + x) * 4, d = piece.px.data;
+    return d[i + 3] ? [d[i], d[i + 1], d[i + 2]] : null;
+  };
+  const barkArt = (X, Y, t) => {
+    const B = TK.bark, wpx = t.cw * C, u = X - t.cx0 * C;
+    // the section's edges at the trunk's edges; across the middle, the section's
+    // centre columns repeat (not mirrored), each repeat slid up or down so no seam
+    // or symmetry lines up
+    const half = Math.floor(B.w / 2), m0 = 8, span = B.w - 16;
+    let col, tile = 0;
+    if (u < half) col = u;
+    else if (wpx - 1 - u < B.w - half) col = B.w - (wpx - u);
+    else { const k = u - half; tile = 1 + Math.floor(k / span); col = m0 + (k % span); }
+    const v = ((Y - t.cy0 * C + t.k * 53 + tile * 71) % B.h + B.h) % B.h;
+    // the section's ragged sides are moss tufts: inside the trunk, step inward to bark
+    for (let k = 0; k < 6; k++) {
+      const c = tkAt(B, col, v); if (c) return c;
+      col += u < wpx / 2 ? 1 : -1;
+    }
+    return bark(X, Y, t);
+  };
   const body = (X, Y) => {
-    if (TR.length) { const k = trunkOf[Math.floor(Y / C) * W + Math.floor(X / C)]; if (k >= 0) return bark(X, Y, TR[k]); }
+    if (TR.length) { const k = trunkOf[Math.floor(Y / C) * W + Math.floor(X / C)]; if (k >= 0) return TK ? barkArt(X, Y, TR[k]) : bark(X, Y, TR[k]); }
     switch (M.body) {
       case 'earth': {
         const v = voro(X, Y, 8, s0);
@@ -562,8 +596,8 @@ export function* drawTerrainSteps(canvas, L) {
   // a ragged bark edge, a hollow, limbs reaching out with leaves at their tips, and a
   // full crown on every trunk whose top is in view ----
   if (TR.length) trees();
-  // where a trunk stands on the ground its roots flare out over it
-  for (const t of TR) {
+  // where a trunk stands on the ground its roots flare out over it (no kit: drawn)
+  for (const t of (TK ? [] : TR)) {
     const by = t.cy0 + t.ch;                                 // first row under the trunk
     const left = t.cx0 * C, right = (t.cx0 + t.cw) * C, gy = by * C;
     for (const [side, x0] of [[-1, left], [1, right - 1]]) {
@@ -588,6 +622,100 @@ export function* drawTerrainSteps(canvas, L) {
   g.putImageData(img, 0, 0);
 
   function trees() {
+    if (TK) return paintedTrees();
+    proceduralTrees();
+  }
+  // the painted kit: roots where a trunk meets the ground, a crown on every trunk
+  // whose top is in view, the canopy's underside over trunks that leave the top
+  function paintedTrees() {
+    const empty = (X, Y) => X >= 0 && Y >= 0 && X < CW && Y < CH && !D[(Y * CW + X) * 4 + 3];
+    const inTrunk = (X, Y, t) => X >= t.cx0 * C && X < (t.cx0 + t.cw) * C && Y >= t.cy0 * C && Y < (t.cy0 + t.ch) * C;
+    const FOG = [104, 158, 156];
+    let fogK = 0;
+    const blit = (P, dx, dy, ok, flip = false, k = 1) => {
+      for (let y = 0; y < P.h; y++) for (let x = 0; x < P.w; x++) {
+        const c = tkAt(P, flip ? P.w - 1 - x : x, y); if (!c) continue;
+        const X = dx + x, Y = dy + y;
+        if (!ok(X, Y)) continue;
+        // foliage sits back in the mist, behind the playfield: shaded, then a share of fog
+        const q = k === 1 ? c : shade(c, k), f = fogK;
+        set(X, Y, f ? [q[0] + (FOG[0] - q[0]) * f, q[1] + (FOG[1] - q[1]) * f, q[2] + (FOG[2] - q[2]) * f] : q);
+      }
+    };
+    // a canopy in proportion to its tree: overlapping crowns over an ellipse that
+    // reaches down the trunk's upper part. Only open air is painted and the first
+    // paint wins, so the lit crowns go down first (front) and the shadowed ones
+    // behind and below them fill what is left.
+    const crownMass = (cx, cy, wTot, hTot, seed) => {
+      const P = TK.crown, rows = Math.max(2, Math.round(hTot / (P.h * 0.5))), spots = [];
+      for (let r = 0; r < rows; r++) {
+        const v = rows === 1 ? 0 : r / (rows - 1);                       // 0 top .. 1 bottom
+        const wRow = wTot * Math.sqrt(Math.max(0.15, 1 - Math.pow(v * 1.1 - 0.15, 2)));
+        const n = Math.max(1, Math.round(wRow / (P.w * 0.62)));
+        for (let i = 0; i < n; i++) {
+          const x = cx - wRow / 2 + (n === 1 ? wRow / 2 : (i / (n - 1)) * wRow) + (h2(seed, r * 9 + i, s0 + 200) - 0.5) * 30;
+          const y = cy - hTot * 0.5 + v * hTot + (h2(seed, r * 9 + i + 50, s0 + 201) - 0.5) * 16;
+          spots.push({ x, y, v, flip: h2(seed, r * 9 + i + 99, s0 + 202) < 0.5 });
+        }
+      }
+      // front first: the upper, central crowns at full light, then the rest darker
+      spots.sort((a, b) => (a.v + Math.abs(a.x - cx) / wTot * 0.6) - (b.v + Math.abs(b.x - cx) / wTot * 0.6));
+      spots.forEach((p, i) => {
+        const k = 1 - Math.min(0.32, (i / spots.length) * 0.4 + p.v * 0.12);
+        blit(P, Math.round(p.x - P.w / 2), Math.round(p.y - P.h / 2), empty, p.flip, k);
+      });
+    };
+    for (const t of TR) {
+      const x0 = t.cx0 * C, x1 = (t.cx0 + t.cw) * C, top = t.cy0 * C, wpx = x1 - x0;
+      // roots: the base piece, widened to the trunk, standing on the ground beside it
+      let footY = -1;
+      for (let yy = Math.min(H - 1, t.cy0 + t.ch - 1); yy > t.cy0; yy--) {
+        if ((solidC(t.cx0 - 1, yy + 1) && !solidC(t.cx0 - 1, yy)) || (solidC(t.cx0 + t.cw, yy + 1) && !solidC(t.cx0 + t.cw, yy))) { footY = (yy + 1) * C; break; }
+      }
+      if (footY > 0) {
+        const P = TK.base, [n0, n1] = P.neck, neck = n1 - n0 + 1;
+        const outW = wpx + (P.w - neck), left = x0 - n0;
+        for (let y = 0; y < P.h; y++) for (let u = 0; u < outW; u++) {
+          // map: the left roots, the trunk part stretched to the trunk, the right roots
+          let x;
+          if (u < n0 + 6) x = u;
+          else if (u >= outW - (P.w - n1 - 1) - 6) x = P.w - (outW - u);
+          else x = n0 + 6 + stretchCol(u - n0 - 6, wpx - 12, neck - 12, 3);
+          const c = tkAt(P, x, y); if (!c) continue;
+          const X = left + u, Y = footY - P.h + 3 + y;
+          if (empty(X, Y)) set(X, Y, c);           // roots outside the trunk only: the bark runs down into them
+        }
+      }
+      const treeH = (Math.min(H, t.cy0 + t.ch) - t.cy0) * C;
+      if (t.cy0 > 2) {
+        // a crown in proportion: about three trunks wide, reaching from above the top
+        // down the trunk's upper part
+        // one crown sitting on the trunk, its lower third hanging around the trunk's
+        // top; a trunk wider than half the crown gets a second, mirrored one beside it
+        const P = TK.crown, two = wpx > P.w * 0.5;
+        fogK = 0.12;
+        const yC = Math.round(top - P.h * 0.66);
+        if (two) {
+          blit(P, Math.round(x0 + wpx * 0.25 - P.w / 2), yC, empty, false);
+          blit(P, Math.round(x0 + wpx * 0.75 - P.w / 2), yC - 8, empty, true, 0.9);
+        } else blit(P, Math.round((x0 + x1) / 2 - P.w / 2), yC, empty, (t.k % 2) === 1);
+        fogK = 0;
+      } else {
+        // the canopy's underside, tiled across the trunk and well past it, its ends ragged
+        const P = TK.canopy, span0 = x0 - 150, span1 = x1 + 150, L = span1 - span0;
+        for (let X = Math.max(0, span0); X < Math.min(CW, span1); X++) {
+          const u = (X - span0) / L, endK = Math.min(1, Math.min(u, 1 - u) * 6);   // fades to nothing at the ends
+          const lim = Math.floor(P.h * endK * (0.75 + 0.25 * vnoise(X / 9, t.k, s0 + 190)));
+          const pxc = ((X - span0 + t.k * 37) % (2 * P.w));
+          const col = pxc < P.w ? pxc : 2 * P.w - 1 - pxc;
+          for (let y = 0; y < Math.min(lim, P.h); y++) { const c = tkAt(P, col, y); if (c && empty(X, y)) set(X, y, c); }
+        }
+        // and crowns hanging just under it around the trunk, so the canopy has depth
+
+      }
+    }
+  }
+  function proceduralTrees() {
     const LEAF = hx('#11363d', '#174649', '#1d5652', '#246459', '#2e7360', '#3d8467', '#5a9a72', '#86b783');
     const empty = (X, Y) => X >= 0 && Y >= 0 && X < CW && Y < CH && !D[(Y * CW + X) * 4 + 3];
     const put = (X, Y, c) => { if (empty(X, Y)) set(X, Y, c); };
