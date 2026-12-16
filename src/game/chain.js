@@ -425,7 +425,8 @@ export class Chain {
         const minLen = this.pivots.length ? this.pathLen - Math.hypot(hh.x - pv.x, hh.y - pv.y) + 14 : 14;
         // zip: reeling to an anchor in the air is fast, and gets faster as it goes
         this.zipT = zip ? (this.zipT || 0) + dt : 0;
-        const zipK = zip ? 2 + 2.2 * Math.min(1, this.zipT / 0.22) : 1;
+        const ramp = (HEADS[this.world.head] || HEADS.scythe).zipRamp !== false;
+        const zipK = zip ? (ramp ? 2 + 2.2 * Math.min(1, this.zipT / 0.22) : 1) : 1;
         this.len = Math.max(minLen, this.len - CFG.reelSpeed * zipK * dt);
         if (zip && this.zipT > 0.08 && Math.random() < dt * 40) this.world.particles.dust(hb.x, hb.y, 1, 30);
         if (anchored && before > this.len && this.pathLen >= before * 0.97) {
