@@ -491,6 +491,7 @@ export function buildArea(biomeId, def) {
     for (const sh of L.shrines) sh.lit = sh === near;
   }
   L.trunks = (def.trunks || []).map(([x0, y0, x1, y1]) => ({ x: (x0 + M) * TILE, y: (y0 + M) * TILE, w: (x1 - x0 + 1) * TILE, h: (y1 - y0 + 1) * TILE }));
+  L.foes = (def.foes || []).map(([kind, x, y, x0, x1]) => ({ kind, x: (x + M) * TILE + 4, y: (y + M + 1) * TILE, x0: (x0 + M) * TILE + 4, x1: (x1 + M) * TILE + 4 }));
   L.secrets = (def.secrets || []).map(([x0, y0, x1, y1]) => ({ x: (x0 + M) * TILE, y: (y0 + M) * TILE, w: (x1 - x0 + 1) * TILE, h: (y1 - y0 + 1) * TILE }));
   L.fgSprites = (def.fg || []).map(([kind, x, y, flip]) => ({ kind, x: (x + M) * TILE + 4, y: (y + M) * TILE, flip }));
   L.checks = r.level ? (r.problems || []) : [];

@@ -25,6 +25,11 @@ const TYPES = {
   grunt: { w: 12, h: 20, mass: 1, hp: 30, colors: ['#6e5a72', '#3b2e40', '#c43a3a', '#b8a8b0'] },
   brute: { w: 24, h: 32, mass: 7, hp: 100, colors: ['#8a828f', '#4a4350', '#c43a3a', '#2e2834'] },
   flyer: { w: 14, h: 10, mass: 0.6, hp: 20, colors: ['#5e4b66', '#2a2030', '#e05a4a', '#c9b4c2'] },
+  // the Drowned Forest. A variant thinks like its base type and has its own body and look.
+  // Mire Crawler: low, quick, light; patrols and lunges. Easy to hook and fling.
+  crawler: { base: 'grunt', w: 16, h: 11, mass: 1.1, hp: 26, speed: [78, 96], colors: ['#24464a', '#122628', '#e8f4c8', '#3a6a62'] },
+  // Thornback: rare. A hunched armoured beast; its front turns the blade. Drops a chain ability.
+  thornback: { base: 'brute', w: 26, h: 28, mass: 6, hp: 150, colors: ['#2c4440', '#16241f', '#ffb85a', '#c8c4a8'], unique: true, drops: 'rend' },
 };
 const ATTACK_STATES = ['windup', 'lunge', 'smashWindup', 'telegraph'];
 
@@ -35,8 +40,10 @@ export class Enemy {
     const T = TYPES[type];
     this.id = NEXT_ID++;
     this.world = world;
-    this.kind = type;
-    this.type = type;
+    this.kind = T.base || type;
+    this.type = T.base || type;          // how it thinks
+    this.look = type;                    // what it is (and how it is drawn)
+    this.unique = !!T.unique; this.drops = T.drops || null;
     this.body = new Body(x, y, T.w, T.h, T.mass);
     this.hp = this.maxHp = T.hp;
     this.colors = T.colors;
@@ -60,7 +67,7 @@ export class Enemy {
     this.anim = 0;
     this.wasOwned = false;
     // personality: each grunt has its own pace, rhythm and comfort distance
-    this.speed = rand(56, 78);
+    this.speed = T.speed ? rand(T.speed[0], T.speed[1]) : rand(56, 78);
     this.personal = rand(16, 46);
     this.rethink = rand(0.4, 1.4);
     this.hesitate = 0;

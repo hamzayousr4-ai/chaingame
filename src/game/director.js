@@ -40,6 +40,8 @@ export class KeepDirector {
     }
     this.deaths = 0;
     this.won = false;
+    // the open world's creatures, on patrol where they were placed
+    this.spawnFoes();
     // areas whose first wave stands on patrol are populated now; ambushes arrive when you enter
     for (const e of this.enc) if (this.patrolWave(e)) this.spawnWave(e, 0);
     this.applyGates(true);
@@ -257,6 +259,22 @@ export class KeepDirector {
     } catch (err) { w.keepRecord = null; }
   }
 
+  // the open world: creatures from the level file. A unique one that has been beaten
+  // (saved) never returns; the rest return whenever you rise again.
+  spawnFoes() {
+    const w = this.world, L = w.level;
+    if (!L.foes) return;
+    let beaten = [];
+    try { beaten = JSON.parse(localStorage.getItem('chaingame.beaten.' + L.biome) || '[]'); } catch (e) { /* none */ }
+    for (const f of w.enemies) if (f.foe !== undefined) { f.dead = true; w.chain.onEntityRemoved(f); }
+    w.enemies = w.enemies.filter((e) => !e.dead);
+    L.foes.forEach((F, i) => {
+      if (beaten.includes(i)) return;
+      const e = w.spawnEnemy(F.kind, F.x, 0);
+      e.body.y = F.y - e.body.hh - 0.01;
+      e.foe = i; e.alerted = false; e.state = 'patrol'; e.patrol = [F.x0, F.x1]; e.patrolWait = Math.random();
+    });
+  }
   // ---- death: back to the last lit shrine ----
   respawn() {
     const w = this.world;
@@ -271,6 +289,7 @@ export class KeepDirector {
     w.enemies = w.enemies.filter((en) => !en.dead);
     w.attackers.clear(); w.divers.clear();
     this.applyGates(true);
+    this.spawnFoes();
     const s = this.checkpoint;
     w.respawnHero(s.x, s.y - 10);
     w.flash('You rise again', null, 1.4);

@@ -602,6 +602,12 @@ export class World {
     e.dead = true;
     this.releaseToken(e);
     const b = e.body;
+    // a beaten creature of the open world: drop what it carried, and a unique one stays beaten
+    if (e.drops) this.dropAbility(e.drops, b.x, b.y - 8);
+    if (e.unique && e.foe !== undefined) {
+      try { const k = 'chaingame.beaten.' + this.level.biome, a = JSON.parse(localStorage.getItem(k) || '[]'); if (!a.includes(e.foe)) a.push(e.foe); localStorage.setItem(k, JSON.stringify(a)); } catch (er) { /* ignore */ }
+      this.flash('THORNBACK', 'falls', 2.4);
+    }
     const big = e.type === 'brute';
     // death plays out: the body is thrown, topples and breaks apart (see stepCorpses)
     this.corpses.push({ e, t: 0, side: sign(b.vx) || -e.facing, spin: 0 });
