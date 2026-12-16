@@ -26,6 +26,18 @@ export class KeepDirector {
     this.hintsShown = new Set();
     this.hint = null;
     this.checkpoint = L.shrines.find((s) => s.lit) || L.shrines[0];
+    // the open world remembers the last resting stone between sessions: start there
+    if (L.world) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('chaingame.world.' + L.biome) || 'null');
+        const s = saved && L.shrines.find((q) => q.id === saved.stone);
+        if (s) {
+          for (const q of [...L.shrines, ...(world.shrines || [])]) if (saved.lit && saved.lit.includes(q.id)) q.lit = true;
+          this.checkpoint = s;
+          if (s !== L.shrines[0]) { const hb = world.hero.body; hb.x = s.x; hb.y = s.y - 10; world.chain.reset(); }
+        }
+      } catch (e) { /* storage unavailable */ }
+    }
     this.deaths = 0;
     this.won = false;
     // areas whose first wave stands on patrol are populated now; ambushes arrive when you enter
@@ -145,8 +157,9 @@ export class KeepDirector {
           const first = !s.lit;
           s.lit = true; s.glow = 1;
           this.checkpoint = s;
+          if (w.level.world) { try { localStorage.setItem('chaingame.world.' + w.level.biome, JSON.stringify({ stone: s.id, lit: w.shrines.filter((q) => q.lit).map((q) => q.id) })); } catch (e) { /* ignore */ } }
           if (hero.hp < hero.maxHp) { hero.hp = hero.maxHp; hero.healPulse = 1; }
-          if (first) { sfx.shrine(); w.flash('Shrine lit', 'you will rise here'); w.particles.sparks(s.x, s.y - 10, 0, -1, 14, 120); }
+          if (first) { sfx.shrine(); w.flash(w.level.world ? 'Resting stone' : 'Shrine lit', 'you will rise here'); w.particles.sparks(s.x, s.y - 10, 0, -1, 14, 120); }
         } else if (hero.hp < hero.maxHp) { hero.hp = hero.maxHp; hero.healPulse = 1; sfx.shrine(); }
       }
     }

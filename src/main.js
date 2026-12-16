@@ -147,7 +147,7 @@ function frame(now) {
       deathTimer += real;
       if (deathTimer > 1.4) {
         deathTimer = 0;
-        if (world.mode === 'keep') world.director.respawn();
+        if (world.mode === 'keep' || world.mode === 'explore') world.director.respawn();
         else { ui.showGameOver(world); mode = 'over'; }
       }
     }

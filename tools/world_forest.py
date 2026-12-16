@@ -62,6 +62,7 @@ branch(113, 145, 30)                         # a long bough the rings hang from
 trunk(110, 112, 22, H - 1)                   # its tree, rooted in the lake bed
 # 5. the great tree (151-170): climb it by wall jumps and branches
 ground(150, 172, 48)
+at(168, 47, 'S')                             # a resting stone at the great tree's foot
 trunk(156, 163, 6, H - 1)                    # the trunk itself
 branch(164, 172, 40); branch(147, 155, 33); branch(164, 174, 25); branch(148, 155, 18)
 branch(164, 178, 11)                         # the top bough: onto the canopy
@@ -77,6 +78,7 @@ ground(173, 186, 49); ground(190, 210, 50); ground(214, 232, 49); ground(236, 25
 for x0, x1 in ((187, 189), (211, 213), (233, 235)): rect(x0, 53, x1, H - 1)   # pool beds
 # 8. the far bank (251-299): rising ground; the last tree hides a hollow
 slope(251, 51, 262, 45); ground(263, 299, 45)
+at(266, 44, 'S')                             # and one on the far bank
 trunk(276, 284, 6, H - 1)
 branch(268, 275, 34); branch(285, 294, 26); branch(268, 275, 18)
 for y in (20, 21, 22): at(276, y, 'x')       # cracked bark: the hollow is behind it
