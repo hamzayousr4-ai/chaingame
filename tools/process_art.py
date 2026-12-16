@@ -108,12 +108,20 @@ def strip(name, k, colors):
     w, h = save(rgb, m, name + '.png')
     manifest[name] = {'w': w, 'h': h, 'base': [int(v) for v in base]}
 
-strip('far', SCALE['far'], 20)
-strip('mid', SCALE['mid'], 24)
-strip('near', SCALE['near'], 24)
+# a vertical biome's layers tile both ways and come from process_vertical.py: keep
+# what it wrote and only add the ground and edge pieces here
+if SCALE.get('vertical'):
+    _mp = os.path.join(OUT, 'manifest.json')
+    if os.path.exists(_mp): manifest.update(json.load(open(_mp)))
+else:
+    strip('far', SCALE['far'], 20)
+    strip('mid', SCALE['mid'], 24)
+    strip('near', SCALE['near'], 24)
 
 # ---------- indoors: a back wall image instead of a sky (kept whole, at its true pixel size) ----------
-if os.path.exists(os.path.join(SRC, 'back.png')):
+if SCALE.get('vertical'):
+    sky_items = []
+elif os.path.exists(os.path.join(SRC, 'back.png')):
     a = load('back.png')
     rgb, m = shrink(a, np.ones(a.shape[:2], np.float32), SCALE.get('back', 6.0))
     rgb = quantize(rgb, m, 24)

@@ -181,8 +181,10 @@ export function* drawTerrainSteps(canvas, L) {
   // Tunnels, tower insides and caves are walled behind, so the sky never shows
   // through rock. Darker under the ceiling, like the light falls in from the openings.
   // with painted art, the dressed back wall takes the stone colour of the art's mid layer
-  const bwPal = art && art.man.back ? [0.82, 0.9, 1, 1.1].map((k) => art.man.mid.base.map((v) => Math.round(v * k))) : pierPal;
-  const bwMortar = art && art.man.back ? art.man.mid.base.map((v) => Math.round(v * 0.45)) : [24, 19, 29];
+  // (a vertical biome has no mid base colour: its back wall's own colour, lifted, stands in)
+  const bwBase = art && art.man.back ? (art.man.mid.base || art.man.back.avg.map((v) => v * 1.25)) : null;
+  const bwPal = bwBase ? [0.82, 0.9, 1, 1.1].map((k) => bwBase.map((v) => Math.round(v * k))) : pierPal;
+  const bwMortar = bwBase ? bwBase.map((v) => Math.round(v * 0.45)) : [24, 19, 29];
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
     if (cx === 0 && (cy & 3) === 0) yield;
     const ch = at(cx, cy);

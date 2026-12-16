@@ -242,7 +242,7 @@ export class Layers {
     this.strips = [{ c: haze(img['back.png'], 0.35), f: 0.06, center: true }];
     this.strips.push({ c: haze(img['far.png'], 0.55), f: 0.16, center: true });
     this.strips.push({ c: haze(img['mid.png'], 0.36), f: 0.34, center: true });
-    if (img['near.png']) this.strips.push({ c: img['near.png'], f: 0.58, center: true });
+    if (img['near.png']) this.strips.push({ c: haze(img['near.png'], 0.5), f: 0.58, center: true });
   }
 
   // ---------- indoor ----------

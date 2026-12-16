@@ -19,5 +19,172 @@
   "h": 204,
   "tile": true
  },
- "vertical": true
+ "vertical": true,
+ "near": {
+  "w": 182,
+  "h": 153,
+  "tile": true
+ },
+ "ground": {
+  "w": 152,
+  "h": 152
+ },
+ "edges": {
+  "grass": [
+   {
+    "img": "grass_0.png",
+    "w": 66,
+    "h": 17,
+    "band": 5
+   },
+   {
+    "img": "grass_1.png",
+    "w": 132,
+    "h": 17,
+    "band": 5
+   },
+   {
+    "img": "grass_2.png",
+    "w": 56,
+    "h": 17,
+    "band": 5
+   },
+   {
+    "img": "grass_3.png",
+    "w": 83,
+    "h": 17,
+    "band": 4
+   },
+   {
+    "img": "grass_4.png",
+    "w": 56,
+    "h": 16,
+    "band": 4
+   },
+   {
+    "img": "grass_5.png",
+    "w": 97,
+    "h": 17,
+    "band": 4
+   },
+   {
+    "img": "grass_6.png",
+    "w": 51,
+    "h": 15,
+    "band": 3
+   },
+   {
+    "img": "grass_7.png",
+    "w": 48,
+    "h": 17,
+    "band": 4
+   }
+  ],
+  "cap": [
+   {
+    "img": "cap_0.png",
+    "w": 42,
+    "h": 29,
+    "band": 2
+   },
+   {
+    "img": "cap_1.png",
+    "w": 36,
+    "h": 29,
+    "band": 4
+   },
+   {
+    "img": "cap_2.png",
+    "w": 41,
+    "h": 27,
+    "band": 2
+   },
+   {
+    "img": "cap_3.png",
+    "w": 37,
+    "h": 30,
+    "band": 2
+   }
+  ],
+  "roots": [
+   {
+    "img": "roots_0.png",
+    "w": 43,
+    "h": 20,
+    "band": 0
+   },
+   {
+    "img": "roots_1.png",
+    "w": 39,
+    "h": 28,
+    "band": 0
+   },
+   {
+    "img": "roots_2.png",
+    "w": 39,
+    "h": 24,
+    "band": 0
+   },
+   {
+    "img": "roots_3.png",
+    "w": 39,
+    "h": 30,
+    "band": 0
+   }
+  ],
+  "rubble": [
+   {
+    "img": "rubble_0.png",
+    "w": 58,
+    "h": 25,
+    "band": 19
+   },
+   {
+    "img": "rubble_1.png",
+    "w": 61,
+    "h": 27,
+    "band": 20
+   },
+   {
+    "img": "rubble_2.png",
+    "w": 65,
+    "h": 24,
+    "band": 14
+   }
+  ],
+  "bush": [
+   {
+    "img": "bush_0.png",
+    "w": 49,
+    "h": 21,
+    "band": 15
+   },
+   {
+    "img": "bush_1.png",
+    "w": 66,
+    "h": 20,
+    "band": 12
+   },
+   {
+    "img": "bush_2.png",
+    "w": 62,
+    "h": 21,
+    "band": 19
+   }
+  ],
+  "misc": [
+   {
+    "img": "misc_0.png",
+    "w": 86,
+    "h": 23,
+    "band": 0
+   },
+   {
+    "img": "misc_1.png",
+    "w": 101,
+    "h": 21,
+    "band": 0
+   }
+  ]
+ }
 }
