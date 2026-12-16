@@ -666,6 +666,10 @@ export class Renderer {
       const wallPose = fr.wall;
       const L = wallPose ? hero.lastWallDir < 0 : hero.facing < 0, k = hero.hurtFlash > 0.15 ? 'w' : '';
       const im = fr[k + (L ? 'l' : 'r')], ax = wallPose ? (L ? 9 : fr.w - 10) : L ? fr.w - 1 - fr.ax : fr.ax;   // wall poses: the hand side touches the wall
+      // where the chain leaves his hand in this frame (game px from the feet): the
+      // hero eases his grip toward it, and the chain hangs from there
+      const hx = L ? fr.w - 1 - fr.hx : fr.hx, hy = fr.hy - fr.h;
+      hero.handTarget = { x: ((hx - ax) - hero.lean * 0.6 * hy) / RS, y: hy / RS };
       g.globalAlpha = 1;
       g.setTransform(sx, 0, -hero.lean * 0.6 * sy, sy, Math.round((b.x + cam.ox) * RS), Math.round((b.y + b.hh + cam.oy) * RS));
       if (rot) { g.translate(0, -20); g.rotate(rot); g.translate(0, 20); }

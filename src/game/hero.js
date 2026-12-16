@@ -88,8 +88,12 @@ export class Hero {
     }
   }
 
+  // Where the chain leaves the hero: his hand in the painted frame being shown
+  // (eased, so swapping frames never yanks the chain), or a point at his side
+  // before the art has loaded.
   hand() {
-    const b = this.body;
+    const b = this.body, o = this.handOff;
+    if (o) return { x: b.x + o.x, y: b.y + b.hh + o.y };
     return { x: b.x + this.facing * 4, y: b.y - 2 };
   }
 
@@ -295,6 +299,12 @@ export class Hero {
     this.landT = Math.max(0, this.landT - dt);
     this.mantleT = Math.max(0, (this.mantleT || 0) - dt);
     this.updateAnim(dt, swinging, hooked);
+    if (this.handTarget) {
+      const t = this.handTarget, o = this.handOff || (this.handOff = { x: t.x, y: t.y });
+      // a turn flips the hand at once; otherwise it follows the frames quickly
+      const k = Math.sign(o.x) !== Math.sign(t.x) && Math.abs(t.x) > 2 ? 1 : Math.min(1, dt * 25);
+      o.x += (t.x - o.x) * k; o.y += (t.y - o.y) * k;
+    }
   }
 
   // Which animation the hero is in. The renderer plays frames of this name;

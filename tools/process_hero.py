@@ -160,7 +160,47 @@ def cell(sheet, r, c):
     sc = SCALES.get(sheet, 4.6)
     if sheet == 'sheet3' and r == 1: im = unrope(im, sc)
     f = 3.0 if (sheet == 'sheet1b' and r >= 3) else 2.2   # coils lying on the floor are fatter
-    return figure_only(unchain(im, sc, f))
+    before = im.copy()
+    out = figure_only(unchain(im, sc, f))
+    # the hand: where the painted chain met the body. Take the biggest removed
+    # piece (the coil; hair wisps and specks are small), and where it touches what
+    # was kept, its topmost contact cluster is the grip (the coil hangs below it).
+    B, O = before.getchannel('A').load(), out.getchannel('A').load(); W, H = out.size
+    rem = [[bool(B[x, y] and not O[x, y]) for x in range(W)] for y in range(H)]
+    seen = [[False] * W for _ in range(H)]; comps = []
+    for y in range(H):
+        for x in range(W):
+            if rem[y][x] and not seen[y][x]:
+                st, c = [(x, y)], []; seen[y][x] = True
+                while st:
+                    u, v = st.pop(); c.append((u, v))
+                    for dx in (-1, 0, 1):
+                        for dy in (-1, 0, 1):
+                            a2, b2 = u + dx, v + dy
+                            if 0 <= a2 < W and 0 <= b2 < H and rem[b2][a2] and not seen[b2][a2]: seen[b2][a2] = True; st.append((a2, b2))
+                comps.append(c)
+    out.hand = None
+    if comps:
+        coil = max(comps, key=len)
+        if len(coil) > sc * sc * 6:
+            pts = [(x, y) for (x, y) in coil if 0 < x < W - 1 and 0 < y < H - 1 and any(O[x + dx, y + dy] for dx in (-1, 0, 1) for dy in (-1, 0, 1))]
+            if pts:
+                clusters = []
+                for pt in sorted(pts, key=lambda q: q[1]):
+                    for cl in clusters:
+                        if any(abs(pt[0] - q[0]) <= 5 and abs(pt[1] - q[1]) <= 5 for q in cl): cl.append(pt); break
+                    else: clusters.append([pt])
+                bb = out.getchannel('A').getbbox()
+                fy0, fy1 = bb[1] + (bb[3] - bb[1]) * 0.3, bb[1] + (bb[3] - bb[1]) * 0.7
+                # torso centre: middle of the opaque columns at mid height
+                mid = [x for y in range(int(bb[1] + (bb[3] - bb[1]) * 0.35), int(bb[1] + (bb[3] - bb[1]) * 0.55)) for x in range(W) if O[x, y]]
+                tx = sum(mid) / len(mid) if mid else W / 2
+                cen = lambda c: (sum(q[0] for q in c) / len(c), sum(q[1] for q in c) / len(c))
+                ok = [c for c in clusters if len(c) >= 2 and fy0 <= cen(c)[1] <= fy1]
+                if ok:
+                    best = max(ok, key=lambda c: abs(cen(c)[0] - tx) + len(c) * 0.2)   # the arm's end, away from the torso
+                    out.hand = cen(best)
+    return out
 
 # scale from the idle frames' height
 SCALES = {}
@@ -173,6 +213,7 @@ for name, counts in SHEETS.items():
 print('source px per fine px:', {k: round(v, 2) for k, v in SCALES.items()})
 
 def shrink(im, SCALE):
+    full = im
     b = bbox(im); im = im.crop(b)
     src = im.load()
     # the art has its own pixel grid: try each phase of the sampling grid and keep
@@ -198,8 +239,12 @@ def shrink(im, SCALE):
                     o[x, y] = tuple(sum(c[i] for c in pix) // len(pix) for i in range(3)) + (255,)
         return bad if score_only else out
     best = min(((sample(px, py, True), px, py) for px in range(0, int(SCALE)) for py in range(0, int(SCALE))))
-    return sample(best[1], best[2], False)
+    out = sample(best[1], best[2], False)
+    h = getattr(full, 'hand', None)
+    out.hand = ((h[0] - b[0] - best[1]) / SCALE, (h[1] - b[1] - best[2]) / SCALE) if h else None
+    return out
 
+HAND_RULE = {'swing': 'top', 'zip': 'front', 'throw': 'front'}
 frames = {}
 for a, (sh, cells, fps, loop) in ANIMS.items():
     frames[a] = [shrink(cell(sh, r, c), SCALES[sh]) for r, c in cells]
@@ -216,7 +261,10 @@ def q(f):
 
 man = {'anims': {}}
 for a, fs in frames.items():
-    fs = [q(f) for f in fs]
+    hands = [f.hand for f in fs]
+    fs2 = [q(f) for f in fs]
+    for f, h in zip(fs2, hands): f.hand = h
+    fs = fs2
     W = sum(f.width for f in fs) + len(fs); H = max(f.height for f in fs)
     strip = Image.new('RGBA', (W, H)); x = 0; meta = []
     for f in fs:
@@ -225,8 +273,31 @@ for a, fs in frames.items():
         xs = [xx for yy in band for xx in range(f.width) if A[xx, yy]]
         ax = round(sum(xs) / len(xs)) if xs else f.width // 2
         strip.paste(f, (x, H - f.height))
-        meta.append([x, H - f.height, f.width, f.height, ax])
+        # where the chain leaves the hand (fine px in the frame)
+        rule = HAND_RULE.get(a, 'front')
+        if rule == 'top':      # both hands overhead: the top of the figure
+            ys = [yy for yy in range(f.height) if any(A[xx, yy] for xx in range(f.width))]; y0 = ys[0] + 1
+            row = [xx for xx in range(f.width) if A[xx, y0]]; hand = (sum(row) / len(row), y0)
+        elif rule == 'front' or not f.hand:   # the arm reaching forward: the front-most pixel of the upper body
+            best = None
+            for yy in range(int(f.height * 0.37), int(f.height * 0.56)):
+                for xx in range(f.width - 1, -1, -1):
+                    if A[xx, yy]:
+                        if not best or xx > best[0]: best = (xx, yy)
+                        break
+            hand = best if rule == 'front' else (ax + 5, f.height * 0.55)
+        else: hand = f.hand
+        meta.append([x, H - f.height, f.width, f.height, ax, round(hand[0], 1), round(hand[1], 1)])
         x += f.width + 1
+    # a grip that jumps far from both neighbours is a misread: take their average
+    if len(meta) >= 3:
+        for i in range(len(meta)):
+            p0, p1, p2 = meta[i - 1], meta[i], meta[(i + 1) % len(meta)]
+            rel = lambda m: (m[5] - m[4], m[6] - m[3])     # from the anchor, from the feet
+            a0, a1, a2 = rel(p0), rel(p1), rel(p2)
+            d = lambda u, v: abs(u[0] - v[0]) + abs(u[1] - v[1])
+            if d(a1, a0) > 10 and d(a1, a2) > 10 and d(a0, a2) < 10:
+                p1[5] = round(p1[4] + (a0[0] + a2[0]) / 2, 1); p1[6] = round(p1[3] + (a0[1] + a2[1]) / 2, 1)
     strip.save(os.path.join(ROOT, a + '.png'))
     _, _, fps, loop = ANIMS[a]
     man['anims'][a] = {'img': a + '.png', 'frames': meta, 'fps': fps, 'loop': loop}
