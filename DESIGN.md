@@ -572,3 +572,10 @@ Merge `tuesday` into main once a human has played a generated run.
 **Code map:** `src/gen/` (procedural runs, see M2 above), `tests/` (headless checks, `sh tests/run-all.sh`), `src/game/chain.js` (the chain, read its header first), `world.js` (step order + combat rules), `hero.js`, `enemies.js`, `waves.js`, `arena.js`, `config.js` (every tunable number), `impact.js` (impact director), `levels/` (level data), `director.js` (the keep's encounter loop), `render/` (`scene.js` level art built from data + backdrop, `enemyArt.js`, `chainArt.js`, `keeper.js` hero sprite data, `hud.js` pixel HUD, `render.js` entities), `ui/ui.js` (HUD + tuning panel). Debug view: G.
 
 **Open questions for playtest:** does the whirl feel controllable on mouse vs stick; is the yank launch window (speed < 175 px/s at the top of a swing) too tight; are brutes too tanky to the scythe (×0.25).
+
+
+## Landscape and placement pass (Dec 16)
+- **Rolling Yard ground.** Where one stretch of ground steps a single cell up or down into the next, the renderer draws a smooth curve: the upper cell is carved above it, the air before the lower one filled below it, the grass laid along it column by column, and grounded hero/enemies drawn on the curve (`L.ramps`, `rampLift`). Collision is unchanged: walkers already step up one cell. Earth walls two cells or taller grow out of the ground with a soft fillet at their foot. Flag: `MATS.yard.smooth`; the ramp rule lives in `src/gen/settle.js` (`rampLinks`), shared by the renderer, the settle pass and the audit.
+- **Settle pass** (`src/gen/settle.js`, run on every generated level): standing things (shrines, lore, statues, braziers, candles, rubble, walking enemies) slide along their floor to the nearest spot with both feet on stone and clear air above, and off the Yard's ramps; hanging things (lanterns, banners) are shortened to the air they hang in, moved, or left out.
+- **Bats** no longer roost under the empty space past the Yard's edge (it is sky, not a ceiling).
+- **tests/placement-audit.mjs** (in run-all): 40 seeds x 6 biomes, 0 misplaced (was 264 over 30 seeds).

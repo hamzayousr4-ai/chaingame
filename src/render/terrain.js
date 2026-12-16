@@ -49,7 +49,7 @@ const WEATHER = {
 };
 
 export const MATS = {
-  yard: { body: 'earth', pal: hx('#2a2026', '#33272c', '#3c2f33', '#46383a'), rock: hx('#4e4552', '#605564', '#7a6e7c', '#3a3240'),
+  yard: { smooth: true, body: 'earth', pal: hx('#2a2026', '#33272c', '#3c2f33', '#46383a'), rock: hx('#4e4552', '#605564', '#7a6e7c', '#3a3240'),
     cap: 'grass', capPal: hx('#3f4a34', '#56603f', '#717a4c', '#2e3628'), under: 'roots', round: 6, erode: 0.35 },
   bridge: { body: 'ashlar', bw: 26, bh: 13, pal: hx('#323949', '#3a4254', '#434c60', '#2b3140'), mortar: hx('#151922')[0],
     cap: 'paving', capPal: hx('#5c6680', '#727e9a', '#8f9ab4', '#3c4458'), under: 'trim', round: 2, erode: 0.06 },
@@ -207,6 +207,48 @@ export function* drawTerrainSteps(canvas, L) {
     }
   }
 
+  // ---- landscape: where one stretch of ground steps a single cell up or down into
+  // the next, the step is drawn as a smooth rounded slope instead of a block corner
+  // (collision is unchanged: walkers already step up one cell). The upper cell is
+  // carved above the curve, the air in front of the lower one filled below it.
+  const ramps = [];
+  const surfRuns = [];
+  for (let cy = 1; cy < H; cy++) {
+    let st = -1;
+    for (let cx = 0; cx <= W; cx++) {
+      const ok = cx < W && solidC(cx, cy) && at(cx, cy) !== '=' && at(cx, cy) !== 'M' && !solidC(cx, cy - 1) && !':,;'.includes(at(cx, cy - 1)) && at(cx, cy - 1) !== ' ';
+      if (ok && st < 0) st = cx;
+      if (!ok && st >= 0) { surfRuns.push({ y: cy, x0: st, x1: cx - 1 }); st = -1; }
+    }
+  }
+  if (M0.smooth) {
+    const byStart = new Map(surfRuns.map((r) => [r.y * 4096 + r.x0, r]));
+    for (const r of surfRuns) for (const dy of [-1, 1]) {
+      const q = byStart.get((r.y + dy) * 4096 + r.x1 + 1);
+      if (!q) continue;
+      // the step face must be bare (nothing built on it, nothing in the way above the lower side)
+      const T = Math.min(12, (r.x1 - r.x0 + 1) * C / 2, (q.x1 - q.x0 + 1) * C / 2);
+      ramps.push({ xb: (r.x1 + 1) * C, T, yL: r.y * C, yR: q.y * C, left: r, right: q });
+      r.linkR = true; q.linkL = true;
+    }
+  }
+  // per fine column, the ramps that cross it (the lookup runs for every pixel)
+  const rampCols = new Map();
+  for (const k of ramps) for (let X = k.xb - k.T; X < k.xb + k.T; X++) { if (!rampCols.has(X)) rampCols.set(X, []); rampCols.get(X).push(k); }
+  const rampAt = (X, Y) => {
+    const list = rampCols.get(X);
+    if (!list) return null;
+    for (const k of list) {
+      if (X < k.xb - k.T || X >= k.xb + k.T) continue;
+      const y0 = Math.min(k.yL, k.yR), y1 = Math.max(k.yL, k.yR);
+      if (Y < y0 - 1 || Y >= y1 + 1) continue;
+      const t = (X + 0.5 - (k.xb - k.T)) / (2 * k.T), sm = t * t * (3 - 2 * t);
+      return k.yL + (k.yR - k.yL) * sm;
+    }
+    return null;
+  };
+  L.ramps = ramps.map((k) => ({ xb: k.xb / 2, T: k.T / 2, yL: k.yL / 2, yR: k.yR / 2 }));
+
   // ---- 2. every solid cell, with depth, caps, undersides, rim light, rounding and erosion ----
   for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
     if (cx === 0) yield;
@@ -217,6 +259,8 @@ export function* drawTerrainSteps(canvas, L) {
     if (ch === '=') { plank(cx, cy, oN, oS); continue; }
     for (let py = 0; py < C; py++) for (let px = 0; px < C; px++) {
       const X = cx * C + px, Y = cy * C + py;
+      const rs = ramps.length ? rampAt(X, Y) : null;
+      if (rs !== null && Y < rs) continue;                  // above a ramp's curve: open air
       // distance to the nearest open edge (in fine px) for the shading
       let e = 99;
       if (oN) e = Math.min(e, py); if (oS) e = Math.min(e, C - 1 - py); if (oW) e = Math.min(e, px); if (oE) e = Math.min(e, C - 1 - px);
@@ -260,8 +304,10 @@ export function* drawTerrainSteps(canvas, L) {
       // volume: darker the deeper inside the rock
       c = shade(c, 0.36 + 0.64 * Math.max(0, 1 - dist / 40));
       // moonlight from the upper left: lit open-left faces, shadowed open-right faces
-      if (oW && px === 0) c = add(c, 18); else if (oW && px === 1) c = add(c, 7);
-      if (oE && px === C - 1) c = shade(c, 0.75);
+      if (rs === null) {
+        if (oW && px === 0) c = add(c, 18); else if (oW && px === 1) c = add(c, 7);
+        if (oE && px === C - 1) c = shade(c, 0.75);
+      }
       // the surface cap and the undersides (drawn as pieces instead when there is art)
       if (oN && py < 5 && M.cap !== 'art') c = capPixel(c, X, Y, py, cx);
       if (oS && py >= C - 3 && M.under !== 'art') c = underPixel(c, X, py);
@@ -401,6 +447,35 @@ export function* drawTerrainSteps(canvas, L) {
     }
     void oN; void oS;
   }
+  // at the foot of a taller earth wall the ground sweeps up into it (a soft fillet),
+  // so the cliff grows out of the slope instead of meeting it at a hard right angle
+  if (M0.smooth) {
+    const R = 9;
+    for (const r of surfRuns) for (const side of [-1, 1]) {
+      const cx = side < 0 ? r.x0 - 1 : r.x1 + 1, cy = r.y - 1;
+      if (at(cx, cy) !== '#' || at(cx, cy - 1) !== '#') continue;     // a wall of earth at least two cells tall
+      if (rampAt(side < 0 ? r.x0 * C : (r.x1 + 1) * C - 1, r.y * C) !== null) continue;
+      const wallX = side < 0 ? r.x0 * C : (r.x1 + 1) * C, floorY = r.y * C;
+      for (let dy = 0; dy < R; dy++) for (let dx = 0; dx < R; dx++) {
+        const ox = R - dx, oy = R - dy;                               // outside the quarter circle centred out in the air
+        if (ox * ox + oy * oy <= R * R) continue;
+        const X = side < 0 ? wallX + dx : wallX - 1 - dx, Y = floorY - 1 - dy;
+        if (D[(Y * CW + X) * 4 + 3]) continue;
+        set(X, Y, shade(body(X, Y), 0.82));
+      }
+    }
+  }
+  // the ramps' lower halves: ground filled up to the curve
+  for (const k of ramps) {
+    const y1 = Math.max(k.yL, k.yR);
+    for (let X = k.xb - k.T; X < k.xb + k.T; X++) {
+      const sy = rampAt(X, y1 - 1);
+      for (let Y = Math.ceil(sy); Y < y1; Y++) {
+        if (D[(Y * CW + X) * 4 + 3]) continue;
+        set(X, Y, shade(body(X, Y), 0.36 + 0.64 * Math.max(0, 1 - (Y - sy) / 40)));
+      }
+    }
+  }
   g.putImageData(img, 0, 0);
 
   // ---- 3. constructions that sit on the material (canvas is 1:1 fine pixels here) ----
@@ -426,9 +501,10 @@ export function* drawTerrainSteps(canvas, L) {
       F(a + 10, top + 1, '#5a1822', b - a - 20, 3); F(a + 10, top + 1, '#8a2a34', b - a - 20, 1); F(a + 10, top + 4, '#a08040', b - a - 20, 1);
     }
     if (L.biome === 'yard' && len >= 4) {                           // a low bush now and then
-      for (let x = a + 8; x < b - 12; x += 40 + Math.floor(h2(x, r.y, s0) * 60)) {
+      for (let x = a + 8 + (ramps.length ? 14 : 0); x < b - 12; x += 40 + Math.floor(h2(x, r.y, s0) * 60)) {
         if (h2(x, r.y, s0 + 1) < 0.5) continue;
         const w = 10 + Math.floor(h2(x, 2, s0) * 10);
+        if (ramps.length && x + w > b - 16) continue;
         for (let k = 0; k < w; k++) { const hh = Math.round(Math.sin((k / w) * Math.PI) * (5 + h2(x, 3, s0) * 4)); F(x + k, top - hh, k < w / 3 ? '#56603f' : '#3f4a34', 1, hh); if (hh > 2) F(x + k, top - hh, '#717a4c', 1, 1); }
       }
     }
@@ -445,7 +521,7 @@ export function* drawTerrainSteps(canvas, L) {
       cy += n;
     }
   }
-  if (art) placeArt(g, art, runs, L, at, solidC, s0);
+  if (art) placeArt(g, art, runs, L, at, solidC, s0, rampAt);
   g.restore();
   return true;
 }
@@ -454,7 +530,7 @@ export function* drawTerrainSteps(canvas, L) {
 // surface (their grass band on the surface line), rounded caps overhanging
 // exposed corners, roots under overhangs, vines down cliff faces, and rocks,
 // rubble and bushes sitting in the grass.
-function placeArt(g, art, runs, L, at, solidC, s0) {
+function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
   const E = art.man.edges, I = art.img;
   const put = (e, x, y, flip) => {
     const im = I[e.img];
@@ -469,11 +545,19 @@ function placeArt(g, art, runs, L, at, solidC, s0) {
     while (x < b) {
       const e = pick(E.grass, r.y * 131 + k++);
       const w = Math.min(e.w - 8, b - x);
-      g.drawImage(I[e.img], 4, 0, w, e.h, x, top - e.band, w, e.h);
+      // on a ramp the grass is laid a column at a time along the curve
+      let bent = false;
+      for (let X = x; X < x + w && !bent; X++) { const sy = rampAt(X, top); if (sy !== null && Math.abs(sy - top) > 0.5) bent = true; }
+      if (!bent) g.drawImage(I[e.img], 4, 0, w, e.h, x, top - e.band, w, e.h);
+      else for (let X = x; X < x + w; X++) {
+        const sy = rampAt(X, top), yy = sy === null ? top : Math.round(sy);
+        g.drawImage(I[e.img], 4 + X - x, 0, 1, e.h, X, yy - e.band, 1, e.h);
+      }
       x += w;
     }
-    // exposed corners: a rounded cap overhanging the edge
-    const openL = !solidC(r.x0 - 1, r.y), openR = !solidC(r.x1 + 1, r.y);
+    // exposed corners: a rounded cap overhanging the edge (not where the ground ramps on)
+    const linkL = rampAt(a, top) !== null && rampAt(a - 1, top) !== null, linkR = rampAt(b - 1, top) !== null && rampAt(b, top) !== null;
+    const openL = !solidC(r.x0 - 1, r.y) && !linkL, openR = !solidC(r.x1 + 1, r.y) && !linkR;
     if (openL && E.cap) { const e = pick(E.cap, r.y * 7 + r.x0); put(e, a - 7, top - e.band, false); }
     if (openR && E.cap) { const e = pick(E.cap, r.y * 7 + r.x1 + 1); put(e, b - e.w + 7, top - e.band, true); }
     // vines down a cliff face from an exposed corner

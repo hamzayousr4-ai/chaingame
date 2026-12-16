@@ -12,6 +12,7 @@ import { ROOMS } from './rooms.js';
 import { PIECES } from './pieces.js';
 import { SHAFT_OK } from './shaft-pairs.js';
 import { GridMap, validateLevel } from './validate.js';
+import { settle } from './settle.js';
 
 // ---------- the world layout (fixed, hand-designed) ----------
 export const BIOMES = [
@@ -434,7 +435,7 @@ function build(B, biomeIndex, runSeed, placed, rng) {
     if (bad.length) return { problems: bad };
     const v = validateLevel(G, info);
     if (!v.ok) return { problems: v.problems, g, spawn: info.spawn };
-    const level = toLevel(B, biomeIndex, runSeed, placed, g, W, H, G, marks, info, rng);
+    const level = settle(toLevel(B, biomeIndex, runSeed, placed, g, W, H, G, marks, info, rng));
     level.join = joinInfo(placed, swap);
     return { level, g };
 }

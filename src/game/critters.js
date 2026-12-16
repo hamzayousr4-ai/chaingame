@@ -23,9 +23,12 @@ export class Critters {
       if (x - lastBat < (indoor ? 14 : 26)) continue;
       for (let y = 2; y < G.H - 4; y++) {
         if (!solid(x, y - 1) || solid(x, y) || solid(x, y + 1) || solid(x, y + 2) || at(x, y - 1) === ':') continue;
+        // outdoors the empty space beyond the level is sky, not a ceiling: no bats under it
+        if (!indoor && at(x, y - 1) === ' ') break;
         if (rnd() < (indoor ? 0.35 : 0.18)) {
           const n = 1 + Math.floor(rnd() * 3);
-          for (let k = 0; k < n; k++) this.bats.push({ x: x * T + 2 + k * 5, y: y * T + 1, st: 'roost', vx: 0, vy: 0, ph: rnd() * 6, t: 0 });
+          // every bat of the cluster under the stone (none past the ceiling's edge)
+          for (let k = 0; k < n; k++) { const bx = x * T + 2 + k * 5; if (!solid(Math.floor(bx / T), y - 1) || (!indoor && at(Math.floor(bx / T), y - 1) === ' ')) break; this.bats.push({ x: bx, y: y * T + 1, st: 'roost', vx: 0, vy: 0, ph: rnd() * 6, t: 0 }); }
           lastBat = x;
         }
         break;

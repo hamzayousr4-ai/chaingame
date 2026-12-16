@@ -145,7 +145,10 @@ export class Renderer {
     for (const e of world.enemies) {
       if (e.body.x < cam.x - 40 || e.body.x > cam.x + W + 40 || e.body.y < cam.y - 50 || e.body.y > cam.y + H + 50) continue;
       if (e.fade > 0) g.globalAlpha = Math.max(0.15, 1 - e.fade / 0.4);
+      const eo = e.body.onGround ? rampLift(world.level, e.body) : 0;
+      e.body.y += eo;
       this.drawEnemy(e, time, world);
+      e.body.y -= eo;
       g.globalAlpha = 1;
     }
     for (const c of world.corpses) this.drawCorpse(c, time);
@@ -153,7 +156,11 @@ export class Renderer {
     // a stowed chain hangs at his side, behind the body (like the art); a thrown one is in front
     const behind = world.chain.state === 'stowed' || world.chain.state === 'retract';
     if (behind) this.drawChain(world.chain);
+    // on a smoothed ramp the feet sit on the drawn curve, not the cell top beneath it
+    const hb0 = world.hero.body, ho = hb0.onGround ? rampLift(world.level, hb0) : 0;
+    hb0.y += ho;
     this.drawHero(world.hero, time);
+    hb0.y -= ho;
     if (!behind) this.drawChain(world.chain);
     this.drawParticles(world);
     this.drawAim(world, input);
@@ -763,4 +770,19 @@ export class Renderer {
     g.fillText(`${ch.state} len ${ch.len.toFixed(0)} path ${ch.pathLen.toFixed(0)} piv ${ch.pivots.length}`, 4, 262);
     void CFG;
   }
+}
+
+// how far a grounded body's drawn feet move to sit on a ramp's curve (game px)
+function rampLift(level, b) {
+  const R = level && level.ramps;
+  if (!R || !R.length) return 0;
+  const fy = b.y + b.hh;
+  for (const k of R) {
+    if (b.x < k.xb - k.T || b.x >= k.xb + k.T) continue;
+    const y0 = Math.min(k.yL, k.yR), y1 = Math.max(k.yL, k.yR);
+    if (fy < y0 - 2 || fy > y1 + 2) continue;
+    const t = (b.x - (k.xb - k.T)) / (2 * k.T), sm = t * t * (3 - 2 * t);
+    return Math.max(-8, Math.min(8, k.yL + (k.yR - k.yL) * sm - fy));
+  }
+  return 0;
 }
