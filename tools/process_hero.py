@@ -280,6 +280,51 @@ for a, (sh, cells, fps, loop) in ANIMS.items():
     frames[a] = [despeckle(f) for f in frames[a]]
     print(f'{a:10s} size x{1 / k:.2f}')
 
+# one head per animation: the generator redraws the hair, mask and collar a little
+# differently in every frame, which flickers when played. The best-drawn head of the
+# animation (HEAD_REF) is laid onto every frame, at the spot that frame's own head
+# matches it best, and the frame's old head pixels around it are cleared.
+import numpy as np
+HEAD_REF = {'run': 4, 'sprint': 4, 'skid': 0}
+def head_of(f, frac=0.30):
+    a = np.asarray(f).copy(); A = a[..., 3] > 0
+    ys = np.where(A.any(1))[0]; y0 = ys[0]; y1 = y0 + int(round((ys[-1] - y0) * frac))
+    h = a[y0:y1 + 1].copy()
+    xs = np.where((h[..., 3] > 0).any(0))[0]
+    return h[:, xs[0]:xs[-1] + 1], (xs[0], y0)
+def put_head(f, head, ref_pos):
+    a = np.asarray(f).astype(int).copy(); H, W = a.shape[:2]; hh, hw = head.shape[:2]
+    best = None
+    for dy in range(-5, 6):
+        for dx in range(-6, 7):
+            x0, y0 = ref_pos[0] + dx, ref_pos[1] + dy
+            if x0 < 0 or y0 < 0 or x0 + hw > W or y0 + hh > H: continue
+            reg = a[y0:y0 + hh, x0:x0 + hw]
+            m = head[..., 3] > 0; n = reg[..., 3] > 0
+            # agreement of silhouette and colour where both are filled
+            cost = (m ^ n).sum() * 60 + np.abs(reg[..., :3] - head[..., :3].astype(int))[m & n].sum() / 3
+            if best is None or cost < best[0]: best = (cost, x0, y0)
+    if not best: return f
+    _, x0, y0 = best
+    out = a.copy(); m = head[..., 3] > 0
+    # clear the old head: everything in the head box above the collar's lowest rows
+    box = out[max(0, y0 - 2):y0 + hh - 2, max(0, x0 - 2):min(W, x0 + hw + 2)]
+    box[..., 3] = 0
+    reg = out[y0:y0 + hh, x0:x0 + hw]; reg[m] = head[m]
+    im = Image.fromarray(out.astype('uint8'), 'RGBA'); im.hand = getattr(f, 'hand', None)
+    return im
+for a, ri in HEAD_REF.items():
+    if a not in frames: continue
+    ref = frames[a][ri]
+    head, pos = head_of(ref)
+    out = []
+    for i, f in enumerate(frames[a]):
+        if i == ri: out.append(f); continue
+        # where this frame's head starts, from its own top
+        _, fpos = head_of(f)
+        out.append(put_head(f, head, fpos))
+    frames[a] = out
+
 # idle: the generated idle frames don't agree with each other pixel for pixel, so the
 # idle is one clean standing frame breathing: the body above the belt sinks a pixel
 # and rises again, the hair settles a beat later
