@@ -405,7 +405,7 @@ export class World {
     const out = [];
     for (const r of this.rings) out.push({ x: r.x, y: r.y, ref: r });
     for (const c of this.crates) out.push({ x: c.body.x, y: c.body.y, ref: c });
-    for (const e of this.enemies) if (!e.dead) out.push({ x: e.body.x, y: e.body.y, ref: e });
+    for (const e of this.enemies) if (!e.dead && e.state !== 'submerged' && e.state !== 'rise') out.push({ x: e.body.x, y: e.body.y, ref: e });
     return out;
   }
 
@@ -585,7 +585,7 @@ export class World {
     const L = this.level, hb = this.hero.body;
     if (!L.voidY) return;
     if (hb.onGround && !this.hero.dead && this.solidAt(hb.x - 7, hb.y + hb.hh + 3) && this.solidAt(hb.x + 7, hb.y + hb.hh + 3)) this.safeSpot = { x: hb.x, y: hb.y };
-    for (const e of this.enemies) if (!e.dead && e.body.y > L.voidY) { this.kill(e); this.particles.dust(e.body.x, L.voidY, 4, 30); }
+    for (const e of this.enemies) if (!e.dead && !e.aquatic && e.body.y > L.voidY) { this.kill(e); this.particles.spray(e.body.x, L.voidY, 0, -1, 10, 140); }
     if (hb.y > L.voidY && !this.hero.dead) {
       this.hero.inv = 0;
       this.hero.hurt(1, 0);
@@ -603,10 +603,23 @@ export class World {
     this.releaseToken(e);
     const b = e.body;
     // a beaten creature of the open world: drop what it carried, and a unique one stays beaten
-    if (e.drops) this.dropAbility(e.drops, b.x, b.y - 8);
+    if (e.drops) {
+      // over water, what it carried washes up on the nearest dry ground
+      let dx = b.x, dy = b.y - 8;
+      if (this.level.voidY && b.y > this.level.voidY - 24) {
+        const S = this.level.voidY;
+        let best = null;
+        for (let k = 0; k <= 320 && !best; k += 8) for (const sx of [b.x - k, b.x + k]) {
+          for (let y = S - 160; y < S - 2; y += 4) if (this.solidAt(sx, y)) { if (!this.solidAt(sx, y - 6)) best = { x: sx, y: y - 14 }; break; }
+          if (best) break;
+        }
+        if (best) { dx = best.x; dy = best.y; }
+      }
+      this.dropAbility(e.drops, dx, dy);
+    }
     if (e.unique && e.foe !== undefined) {
       try { const k = 'chaingame.beaten.' + this.level.biome, a = JSON.parse(localStorage.getItem(k) || '[]'); if (!a.includes(e.foe)) a.push(e.foe); localStorage.setItem(k, JSON.stringify(a)); } catch (er) { /* ignore */ }
-      this.flash('THORNBACK', 'falls', 2.4);
+      this.flash(e.look === 'widow' ? 'THE HANGING WIDOW' : e.look.toUpperCase(), 'falls', 2.4);
     }
     const big = e.type === 'brute';
     // death plays out: the body is thrown, topples and breaks apart (see stepCorpses)

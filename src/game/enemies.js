@@ -25,11 +25,13 @@ const TYPES = {
   grunt: { w: 12, h: 20, mass: 1, hp: 30, colors: ['#6e5a72', '#3b2e40', '#c43a3a', '#b8a8b0'] },
   brute: { w: 24, h: 32, mass: 7, hp: 100, colors: ['#8a828f', '#4a4350', '#c43a3a', '#2e2834'] },
   flyer: { w: 14, h: 10, mass: 0.6, hp: 20, colors: ['#5e4b66', '#2a2030', '#e05a4a', '#c9b4c2'] },
-  // the Drowned Forest. A variant thinks like its base type and has its own body and look.
-  // Mire Crawler: low, quick, light; patrols and lunges. Easy to hook and fling.
-  crawler: { base: 'grunt', w: 16, h: 11, mass: 1.1, hp: 26, speed: [78, 96], colors: ['#24464a', '#122628', '#e8f4c8', '#3a6a62'] },
-  // Thornback: rare. A hunched armoured beast; its front turns the blade. Drops a chain ability.
-  thornback: { base: 'brute', w: 26, h: 28, mass: 6, hp: 150, colors: ['#2c4440', '#16241f', '#ffb85a', '#c8c4a8'], unique: true, drops: 'rend' },
+  // the Drowned Forest (each has its own mind: updateLeech, updateWidow)
+  // Mire Leech: waits under the water, bursts out at you, falls back in. Yanked or flung
+  // onto land it flops, helpless, and slides back to the water if left alone.
+  leech: { w: 14, h: 9, mass: 0.9, hp: 22, colors: ['#2a4a46', '#101e1c', '#e8f4c8', '#6a8a7a'], aquatic: true },
+  // Hanging Widow: lives on the underside of a branch. Drops on you, snatches your chain
+  // when you swing close. Yank it off its branch: into the water it drowns. Carries Rend.
+  widow: { w: 18, h: 12, mass: 2, hp: 60, colors: ['#1c2a2c', '#0c1416', '#d8f0e0', '#8a9e9a'], unique: true, drops: 'rend' },
 };
 const ATTACK_STATES = ['windup', 'lunge', 'smashWindup', 'telegraph'];
 
@@ -43,7 +45,7 @@ export class Enemy {
     this.kind = T.base || type;
     this.type = T.base || type;          // how it thinks
     this.look = type;                    // what it is (and how it is drawn)
-    this.unique = !!T.unique; this.drops = T.drops || null;
+    this.unique = !!T.unique; this.drops = T.drops || null; this.aquatic = !!T.aquatic;
     this.body = new Body(x, y, T.w, T.h, T.mass);
     this.hp = this.maxHp = T.hp;
     this.colors = T.colors;
@@ -201,6 +203,8 @@ export class Enemy {
     this.interrupted = Math.max(0, this.interrupted - dt);
     this.alertMark = Math.max(0, (this.alertMark || 0) - dt);
     this.attackActive = false;
+    if (this.type === 'leech') return this.updateLeech(dt);
+    if (this.type === 'widow') return this.updateWidow(dt);
     if (!this.alerted && (this.hooked > 0 || this.flung || this.stun > 0 || this.hp < this.maxHp)) this.notice(0.1);
     if (!this.alerted && this.canSee()) this.notice();
     // you left their area: after a while they lose interest and go back to patrolling
@@ -248,6 +252,123 @@ export class Enemy {
       this.pitGuard();
     }
     if (b.vy > 1000) b.vy = 1000;
+  }
+
+  // ---------------- Mire Leech ----------------
+  updateLeech(dt) {
+    const b = this.body, w = this.world, hb = this.hero.body, S = w.level.voidY;
+    if (!this.home) this.home = { x: b.x };
+    const owned = this.stun > 0 || this.flung || this.hooked > 0;
+    const splash = () => { w.particles.spray(b.x, S, 0, -1, 8, 120); w.particles.dust(b.x, S, 3, 30); };
+    const sink = () => { this.state = 'submerged'; this.cd = 1.4; b.vx = 0; b.vy = 0; b.y = S + 10; this.flung = false; this.stun = 0; splash(); };
+    if (this.state === 'spawn' || this.state === 'patrol') { this.state = 'submerged'; b.y = S + 10; }
+    if (this.state === 'submerged') {
+      if (owned && this.hooked > 0) { this.state = 'leap'; b.y = S - 2; b.vy = -160; splash(); return; }   // hooked under the surface: hauled out
+      b.vy = 0; b.y = S + 10;
+      b.vx = approach(b.vx, Math.sin(this.t * 0.7) * 18 + (this.home.x - b.x) * 0.8, 120 * dt);
+      const dx = hb.x - b.x;
+      if (this.cd <= 0 && !this.hero.dead && Math.abs(dx) < 92 && hb.y < S && S - hb.y < 120) { this.state = 'rise'; this.timer = 0.5; this.facing = sign(dx) || 1; }
+      return;
+    }
+    if (this.state === 'rise') {
+      b.vy = 0; b.y = S + 6; b.vx = 0;
+      if (Math.random() < dt * 30) w.particles.dust(b.x + rand(-6, 6), S, 1, 18);
+      this.timer -= dt;
+      if (this.timer <= 0) {
+        // leap to where the hero is, high enough to reach him
+        const h = Math.min(170, Math.max(40, S - hb.y + 24)), vy = -Math.sqrt(2 * CFG.gravity * h);
+        const tUp = -vy / CFG.gravity;
+        this.state = 'leap'; b.y = S - 2; b.vy = vy; b.vx = clamp((hb.x - b.x) / (tUp * 1.4), -260, 260);
+        this.facing = sign(b.vx) || this.facing; splash(); sfx.jump();
+      }
+      return;
+    }
+    b.vy += CFG.gravity * dt;
+    if (b.vy > 900) b.vy = 900;
+    if (owned) { if (b.onGround) b.vx = approach(b.vx, 0, 700 * dt); if (b.y > S + 4 && b.vy > 0) sink(); return; }
+    if (this.state === 'leap') {
+      this.attackActive = b.vy < 300;
+      if (b.y > S + 4 && b.vy > 0) { sink(); return; }
+      if (b.onGround) { this.state = 'beached'; this.timer = 5; }
+      return;
+    }
+    if (this.state === 'beached') {
+      // flopping on land: small helpless hops, back toward the water after a while
+      if (b.onGround) {
+        b.vx = approach(b.vx, 0, 500 * dt);
+        this.timer -= dt;
+        if (Math.random() < dt * 1.6) { b.vy = -120; b.vx = (this.timer < 0 ? sign(this.home.x - b.x) || 1 : rand(-1, 1)) * 60; this.facing = sign(b.vx) || this.facing; }
+      }
+      if (b.y > S + 4 && b.vy > 0) sink();
+    }
+  }
+
+  // ---------------- Hanging Widow ----------------
+  updateWidow(dt) {
+    const b = this.body, w = this.world, hero = this.hero, hb = hero.body, chain = w.chain;
+    if (!this.nest) {
+      // its branch: the underside it hangs from, and how far along it may creep
+      this.nest = { y: b.y - b.hh, x0: this.patrol ? this.patrol[0] : b.x - 40, x1: this.patrol ? this.patrol[1] : b.x + 40 };
+      this.state = 'hang';
+    }
+    const N = w.level.voidY ? w.level.voidY - 14 : Infinity;   // its thread never lowers it into the water
+    this.snatchCD = Math.max(0, (this.snatchCD || 0) - dt);
+    // yanked while hooked: torn off its branch, thread snapped, it falls
+    if (this.flung && (this.state === 'hang' || this.state === 'tense')) { this.state = 'torn'; this.thread = false; w.flash('', 'torn from its branch', 1.2); }
+    const atNest = () => { b.y = this.nest.y + b.hh; b.vy = 0; };
+    if (this.state === 'hang') {
+      this.thread = false;
+      if (this.hooked > 0) { atNest(); b.vx = 0; return; }      // hooked: it clings, until you yank
+      atNest();
+      // creeps along the underside
+      if (b.x <= this.nest.x0) this.facing = 1; else if (b.x >= this.nest.x1) this.facing = -1;
+      b.vx = approach(b.vx, this.facing * 26, 200 * dt);
+      const dx = hb.x - b.x, below = hb.y > b.y && hb.y - b.y < 150;
+      // you swing close on your chain: it snatches the chain and you drop
+      if (this.snatchCD <= 0 && chain.state === 'hooked' && chain.heroAttached && chain.a.kind === 'static' && Math.hypot(dx, hb.y - b.y) < 44) {
+        chain.release(); hb.vy = Math.max(hb.vy, 60); this.snatchCD = 2.5; this.flash = 0.1;
+        w.particles.sparks(b.x, b.y, 0, 1, 6, 120); sfx.clink(1); w.flash('', 'it snatched your chain', 1);
+      }
+      if (this.cd <= 0 && below && Math.abs(dx) < 16 && !hero.dead) { this.state = 'tense'; this.timer = 0.45; this.facing = sign(dx) || this.facing; }
+      return;
+    }
+    if (this.state === 'tense') { atNest(); b.vx = 0; this.timer -= dt; if (this.timer <= 0) { this.state = 'drop'; this.thread = true; this.threadX = b.x; } return; }
+    if (this.state === 'drop') {
+      b.vx = 0; b.vy += CFG.gravity * 1.6 * dt; this.attackActive = true;
+      if (b.y > N) { b.y = N; b.vy = 0; this.state = 'lurk'; this.timer = 0.6; }
+      if (b.onGround) { this.state = 'lurk'; this.timer = 1.0; }
+      return;
+    }
+    if (this.state === 'lurk') {
+      b.vx = approach(b.vx, 0, 600 * dt);
+      if (!b.onGround) b.vy = 0;
+      this.timer -= dt;
+      if (this.timer <= 0) this.state = 'climb';
+      return;
+    }
+    if (this.state === 'climb') {
+      // up its thread, back to the branch
+      b.vx = 0; b.vy = -170; this.thread = true;
+      if (b.y - b.hh <= this.nest.y + 1) { this.state = 'hang'; this.cd = 2; this.thread = false; atNest(); }
+      return;
+    }
+    // torn off: no thread; physics owns it. Into the water it drowns (the world sees
+    // to that); on the ground it is stunned, then walks back under its branch and climbs
+    b.vy += CFG.gravity * dt;
+    if (this.state === 'torn') {
+      if (b.onGround && !this.hooked && b.speed() < 60) { this.state = 'down'; this.timer = 1.8; this.flung = false; }
+      return;
+    }
+    if (this.state === 'down') {
+      b.vx = approach(b.vx, 0, 600 * dt); this.timer -= dt;
+      if (this.timer <= 0) this.state = 'return';
+      return;
+    }
+    if (this.state === 'return') {
+      const tx = clamp(b.x, this.nest.x0, this.nest.x1);
+      if (Math.abs(tx - b.x) > 4 && b.onGround) { this.facing = sign(tx - b.x); b.vx = approach(b.vx, this.facing * 50, 400 * dt); if (this.gapAhead(this.facing)) { this.state = 'climb'; } }
+      else this.state = 'climb';
+    }
   }
 
   physicsOnly(dt) {

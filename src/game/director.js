@@ -273,7 +273,7 @@ export class KeepDirector {
     L.foes.forEach((F, i) => {
       if (beaten.includes(i)) return;
       const e = w.spawnEnemy(F.kind, F.x, 0);
-      e.body.y = F.y - e.body.hh - 0.01;
+      e.body.y = F.kind === 'widow' ? F.y - 8 + e.body.hh : F.y - e.body.hh - 0.01;   // a widow hangs under its branch (the row given is just below it)
       e.foe = i; e.alerted = false; e.state = 'patrol'; e.patrol = [F.x0, F.x1]; e.patrolWait = Math.random();
     });
   }

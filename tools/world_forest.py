@@ -88,9 +88,14 @@ SECRETS.append([277, 18, 282, 23])              # hidden behind bark until the c
 rect(277, 24, 282, 24)
 at(296, 44, 'X')
 
-# no creatures yet (to be designed). For testing, Rend lies on the far bank's high
-# branch until a creature carries it.
-GIFTS = [['rend', 290, 25]]
+# the forest's creatures, few and placed: Mire Leeches in the open water (the log's
+# break, between the islands) and the Hanging Widow under the long bough the island
+# rings hang from. She carries Rend.
+GIFTS = []
+foe('leech', 92, 54, 90, 94)
+foe('leech', 121, 54, 119, 123)
+foe('leech', 142, 54, 140, 145)
+foe('widow', 128, 31, 114, 144)
 
 # foreground: dark pieces in front of the playfield, framing the view (never over a
 # route's landing): reeds at the water's edges, ferns in the clearing, the old post,

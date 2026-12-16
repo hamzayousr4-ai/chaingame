@@ -42,8 +42,8 @@ const CREATURE = new Map();
 function creatureSprite(look, pose, frame, white) {
   const key = look + pose + frame + (white ? 'w' : '');
   if (CREATURE.has(key)) return CREATURE.get(key);
-  const big = look === 'thornback';
-  const W = big ? 64 : 38, H = big ? 60 : 26;
+  const wid = look === 'widow';
+  const W = wid ? 44 : 34, H = wid ? 30 : 22;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   const P = (x, y, col, w = 1, h = 1) => { g.fillStyle = white ? '#ffffff' : col; g.fillRect(Math.round(x), Math.round(y), w, h); };
@@ -54,42 +54,37 @@ function creatureSprite(look, pose, frame, white) {
     }
   };
   const line = (x0, y0, x1, y1, col, wd = 1) => { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1; for (let i = 0; i <= n; i++) P(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, col, wd, wd); };
-  if (!big) {
-    // Mire Crawler: low spiny body on four legs, pale eyes (red as it winds up)
-    const crouch = pose === 'windup' ? 3 : 0, stretch = pose === 'attack' ? 5 : 0, bob = pose === 'walk' ? (frame % 2) : 0;
-    const by = H - 9 + crouch - bob;
-    for (let i = 0; i < 4; i++) {                                     // legs
-      const lx = 8 + i * 6, ph = (frame + i) % 4, lift = pose === 'walk' && ph < 2 ? 2 : 0;
-      const fx = lx + (pose === 'walk' ? (ph - 1.5) * 1.6 : 0) + (pose === 'attack' ? 3 : 0);
-      line(lx, by + 2, fx - 2, H - 1 - lift, i % 2 ? '#0b1a1b' : '#132a2c', 1);
+  if (!wid) {
+    // Mire Leech: a slick, segmented body; a pale ring of teeth that opens as it leaps
+    const open = pose === 'attack' || pose === 'windup', flop = pose === 'stun' ? (frame ? 2 : -2) : 0;
+    const by = H - 7;
+    for (let i = 0; i < 5; i++) {
+      const sx = 6 + i * 4.5, sy = by - Math.sin(i * 0.9 + frame) * (pose === 'attack' ? 0.5 : 1.5) + (i === 0 ? flop : 0);
+      ell(sx, sy, 4, 4 - (i === 0 ? 1 : 0), '#4a7a70', '#22403c', '#0f1f1d');
+      P(sx - 1, sy - 3, '#8ab8a8');                                   // wet highlight
     }
-    ell(18 + stretch / 2, by - 2, 13 + stretch / 2, 6, '#2e5c58', '#183536', '#0d1c1e');
-    for (let i = 0; i < 6; i++) { const sx = 8 + i * 4 + stretch / 2, h = 3 + (i % 2) * 2; line(sx, by - 7, sx - 2, by - 7 - h, '#3d6c62'); }   // spines
-    for (let i = 0; i < 7; i++) P(7 + ((i * 7) % 22), by - 6 + (i % 2), '#4a8466');               // moss on the back
-    const hx = 30 + stretch, eye = pose === 'windup' || pose === 'attack' ? '#ff6a4a' : '#e8f4c8';
-    ell(hx, by - 1, 5, 4, '#2e5c58', '#183536', '#0d1c1e');           // head
-    P(hx + 1, by - 2, eye, 2, 1); P(hx + 3, by - 1, eye);
-    if (pose === 'attack' || pose === 'windup') { P(hx + 3, by + 1, '#e8f4c8'); P(hx + 2, by + 2, '#e8f4c8'); P(hx + 4, by + 2, '#e8f4c8'); }   // teeth
-    if (pose === 'stun') { P(hx, by - 7, '#e8f4c8'); P(hx + 3, by - 8, '#e8f4c8'); }
+    const hx = 28, hy = by - (pose === 'attack' ? 2 : 0);
+    ell(hx, hy, 5, 5, '#4a7a70', '#22403c', '#0f1f1d');
+    if (open) { ell(hx + 2, hy, 3, 3, '#3a0e10', '#200608', '#200608'); for (let a = 0; a < 8; a++) { const q = a / 8 * Math.PI * 2; P(hx + 2 + Math.cos(q) * 3, hy + Math.sin(q) * 3, '#e8f4c8'); } }
+    else { P(hx + 3, hy - 1, '#e8f4c8', 2, 1); P(hx + 4, hy + 1, '#6a8a7a', 2, 1); }
   } else {
-    // Thornback: hunched armoured beast, bone plate on its front, thorns down its back
-    const low = pose === 'attack' || pose === 'windup' ? 5 : 0, step = pose === 'walk' ? frame % 2 : 0;
-    const legs = [[18, step ? 2 : -2], [40, step ? -2 : 2]];
-    for (const [lx, sw] of legs) { for (let k = 0; k < 4; k++) line(lx + k, H - 22, lx + sw + k, H - 2, k < 2 ? '#1c2e2a' : '#122019'); P(lx + sw - 1, H - 2, '#0d1712', 7, 2); }
-    ell(30, H - 30 + low * 0.4, 23, 16, '#36564c', '#1f332d', '#111d19');   // body
-    for (let i = 0; i < 9; i++) {                                     // thorns, swept back
-      const tx = 12 + i * 4, ty = H - 44 + Math.abs(i - 4) * 1.5 + low * 0.4, len = 9 - Math.abs(i - 4);
-      line(tx, ty, tx - 5, ty - len, '#c8c4a8'); P(tx - 5, ty - len, '#f0ecd8');
+    // Hanging Widow: a small dark body slung between long jointed legs, a pale mask
+    // with pinpoint eyes. Drawn standing; flipped to hang under its branch.
+    const tuck = pose === 'attack' ? 4 : 0, sp = pose === 'walk' ? frame : 0;
+    const cy = H - 14 + tuck * 0.3;
+    for (let i = 0; i < 4; i++) {                                     // legs: up to a knee, down to a point
+      for (const side of [-1, 1]) {
+        const reach = 7 + i * 3.2 - tuck, kneeY = cy - 9 + i + (pose === 'walk' && (i + sp) % 2 ? 2 : 0);
+        const kx = 22 + side * (reach * 0.65), fx = 22 + side * reach * 1.15, fy = H - 1 - (pose === 'walk' && (i + sp) % 2 ? 1 : 0);
+        line(22 + side * 3, cy, kx, kneeY, i % 2 ? '#0c1416' : '#1a2628');
+        line(kx, kneeY, fx, fy, i % 2 ? '#0c1416' : '#1a2628');
+      }
     }
-    // the bone plate across its front, cracked and lit on top
-    for (let y = 0; y < 24; y++) for (let x = 0; x < 11 - Math.abs(y - 12) * 0.35; x++) P(44 + x, H - 46 + y + low, y < 3 ? '#f0ecd8' : (x + y) % 9 === 0 ? '#8e8a74' : '#c8c4a8');
-    line(48, H - 40 + low, 52, H - 30 + low, '#6e6a58');
-    // head, low under the plate, one amber eye
-    ell(52, H - 20 + low, 7, 5, '#2c4440', '#1a2a26', '#101a17');
-    const eye = pose === 'windup' ? '#fff0a0' : '#ffb85a';
-    P(54, H - 22 + low, eye, 2, 2); if (pose === 'windup' || pose === 'attack') P(53, H - 23 + low, '#fff4c8');
-    for (let i = 0; i < 4; i++) P(55 + i, H - 16 + low, '#e0dcc4');   // tusks
-    if (pose === 'stun') for (let i = 0; i < 3; i++) P(46 + i * 4, H - 54, '#ffb85a');
+    ell(22, cy, 7, 5, '#2c3c3c', '#1c2a2c', '#0c1416');               // body
+    ell(28, cy - 1, 4, 3, '#d8f0e0', '#b8d0c4', '#8a9e9a');           // the mask
+    const eye = pose === 'windup' || pose === 'attack' ? '#ff6a4a' : '#0c1416';
+    P(29, cy - 2, eye); P(30, cy - 1, eye); P(27, cy - 2, eye);
+    if (pose === 'stun') for (let i = 0; i < 3; i++) P(18 + i * 4, cy - 9, '#d8f0e0');
   }
   CREATURE.set(key, c);
   return c;
@@ -501,35 +496,47 @@ export class Renderer {
   // The forest's creatures, drawn in code until their art exists (creatureSprite).
   drawCreature(e, time, rot) {
     const g = this.g, cam = this.world.camera, b = e.body;
-    const st = e.state, moving = Math.abs(b.vx) > 12 && b.onGround;
+    const st = e.state, moving = Math.abs(b.vx) > 12 && (b.onGround || e.look === 'widow');
+    // a leech under the water is only a ripple (and bubbles as it rises)
+    if (e.look === 'leech' && (st === 'submerged' || st === 'rise')) {
+      const S = this.world.level.voidY, k = st === 'rise' ? 1 : 0.4, ph = time * 3 + e.id;
+      for (let i = -3; i <= 3; i++) if (Math.sin(ph + i) > 0.2) this.hp(b.x + i * 2 * (1 + k), S + (Math.abs(i) > 2 ? 0.5 : 0), st === 'rise' ? '#d8f0e8' : '#9cc8c0', 1, 0.5);
+      return;
+    }
+    // the widow's silk thread back up to its branch
+    if (e.look === 'widow' && e.thread && e.nest) for (let y = e.nest.y; y < b.y - b.hh; y += 1) this.hp(e.threadX ?? b.x, y, (y | 0) % 3 ? '#d8f0e0' : '#8a9e9a', 0.5, 1);
     let pose = 'idle';
     if (e.stun > 0 || e.flung || st === 'down') pose = 'stun';
-    else if (st === 'windup' || st === 'smashWindup' || (st === 'windup' && e.type === 'brute')) pose = 'windup';
-    else if (st === 'lunge' || st === 'charge' || st === 'smash') pose = 'attack';
+    else if (st === 'tense' || st === 'rise') pose = 'windup';
+    else if (st === 'leap' || st === 'drop') pose = 'attack';
+    else if (st === 'beached' || st === 'torn' || st === 'down') pose = 'stun';
+    else if (st === 'hang' || st === 'climb') pose = moving ? 'walk' : 'hang';
     else if (!b.onGround) pose = 'air';
     else if (moving) pose = 'walk';
-    const frame = pose === 'walk' ? Math.floor(time * (e.look === 'thornback' ? 6 : 12) + e.id) % 4 : Math.floor(time * 2 + e.id) % 2;
+    const frame = pose === 'walk' ? Math.floor(time * 8 + e.id) % 4 : Math.floor(time * 3 + e.id) % 2;
     const spr = creatureSprite(e.look, pose, frame, e.flash > 0);
     const flip = e.facing < 0 ? -1 : 1;
-    const ox = Math.round((b.x + cam.ox) * RS), oy = Math.round((b.y + b.hh + cam.oy) * RS);
+    // a hanging widow is drawn upside down from its branch
+    const hang = e.look === 'widow' && (st === 'hang' || st === 'tense' || st === 'climb');
+    const ox = Math.round((b.x + cam.ox) * RS), oy = Math.round(((hang ? b.y - b.hh : b.y + b.hh) + cam.oy) * RS);
     g.save();
     g.setTransform(1, 0, 0, 1, ox, oy - (rot ? 10 : 0));
     if (rot) g.rotate(rot);
     if (e.fade > 0) g.globalAlpha = 1 - e.fade / 0.4;
-    g.scale(flip, 1);
+    g.scale(flip, hang ? -1 : 1);
     g.drawImage(spr, -Math.round(spr.width / 2), -spr.height + 1);
     g.restore();
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
-    if (e.look === 'thornback' && e.hp < e.maxHp && !e.dead) {
-      const w = Math.max(0, Math.round((e.hp / e.maxHp) * 26)), y = Math.round(b.y - b.hh - 8);
-      this.px(Math.round(b.x - 13), y, '#10201b', 26, 2); this.px(Math.round(b.x - 13), y, e.stun > 0 ? '#ffb85a' : '#c8503a', w, 2);
+    if (e.look === 'widow' && e.hp < e.maxHp && !e.dead) {
+      const w = Math.max(0, Math.round((e.hp / e.maxHp) * 22)), y = Math.round(hang ? b.y + b.hh + 4 : b.y - b.hh - 6);
+      this.px(Math.round(b.x - 11), y, '#10201b', 22, 2); this.px(Math.round(b.x - 11), y, '#c8503a', w, 2);
     }
   }
 
   // Draw an enemy at full 2x detail: painted sprite, mirrored to its facing,
   // squashed along an impact (impact pose), tipped over when knocked down.
   drawEnemy(e, time, world, rot = 0) {
-    if (e.look && e.look !== e.type) { this.drawCreature(e, time, rot); return; }
+    if (e.look === 'leech' || e.look === 'widow') { this.drawCreature(e, time, rot); return; }
     if (this.drawEnemyGen(e, time, rot)) return;
     const g = this.g, cam = this.world.camera, b = e.body;
     const [pose, frame] = this.enemyPose(e, time);
