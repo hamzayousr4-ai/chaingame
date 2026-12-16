@@ -117,7 +117,19 @@ export class HitStop {
 }
 
 export class Particles {
-  constructor() { this.list = []; }
+  constructor() { this.list = []; this.stains = []; }
+
+  // blood: thick drops that fly, fall and leave a stain where they land (see update);
+  // heavy (blunt) hits throw more, faster and in fatter drops
+  blood(x, y, dirX, dirY, count, speed = 180, heavy = false) {
+    const C = ['#8a0e14', '#b01822', '#5a080c', '#c8202a', '#6e0a10'];
+    const base = Math.atan2(dirY, dirX);
+    for (let i = 0; i < count; i++) {
+      const a = base + (Math.random() - 0.5) * (heavy ? 2.4 : 1.6), v = speed * (0.35 + Math.random() * (heavy ? 1.1 : 0.8));
+      this.spawn({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, life: 1.6, max: 1.6,
+        color: C[(Math.random() * C.length) | 0], grav: 820, drag: 0.7, size: heavy && Math.random() < 0.5 ? 2 : 1, kind: 'blood' });
+    }
+  }
 
   spawn(p) {
     if (this.list.length > 600) this.list.shift();
@@ -196,6 +208,13 @@ export class Particles {
       const d = Math.max(0, 1 - p.drag * dt);
       p.vx *= d; p.vy *= d;
       const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt;
+      if (p.kind === 'blood' && solidAt(nx, ny)) {
+        // it lands: a stain on what it hit (the renderer paints it for good)
+        const floor = solidAt(p.x, ny) && !solidAt(nx, p.y);
+        this.stains.push({ x: floor ? nx : p.x, y: floor ? p.y : ny, floor, c: p.color, size: p.size, vx: p.vx, vy: p.vy });
+        if (this.stains.length > 400) this.stains.shift();
+        L.splice(i, 1); continue;
+      }
       if (p.kind === 'debris' && solidAt(nx, ny)) {
         if (solidAt(p.x, ny)) { p.vy *= -0.35; p.vx *= 0.7; } else p.vx *= -0.4;
       } else { p.x = nx; p.y = ny; }

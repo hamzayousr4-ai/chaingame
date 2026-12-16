@@ -425,7 +425,53 @@ export class Renderer {
 
 
   // cracks left in the stone by heavy environmental impacts (fade out)
+  // Blood: a canvas the size of the level that stains are painted into and never wiped
+  // (until the level changes). Drops that land paint a splat on a floor, a run down a
+  // wall; resting corpses spread a pool along the ground under them.
+  paintBlood(world) {
+    const L = world.level;
+    if (!this.bloodC || this.bloodKey !== world.levelSerial) {
+      this.bloodC = document.createElement('canvas'); this.bloodC.width = Math.ceil(L.w * RS); this.bloodC.height = Math.ceil(L.h * RS);
+      this.bloodKey = world.levelSerial; world.particles.stains.length = 0;
+    }
+    const b = this.bloodC.getContext('2d');
+    const F = (x, y, c, w = 1, h = 1) => { b.fillStyle = c; b.fillRect(Math.round(x), Math.round(y), w, h); };
+    for (const st of world.particles.stains) {
+      const X = st.x * RS, Y = st.y * RS;
+      if (st.floor) {
+        // a splat on the ground: smeared the way it was flying
+        const n = 1 + st.size + ((Math.abs(st.vx) / 120) | 0), dir = Math.sign(st.vx) || 1;
+        for (let k = 0; k < n; k++) F(X + dir * k, Y + (k > 1 && Math.random() < 0.3 ? 1 : 0), k ? st.c : '#4a0408');
+        if (st.size > 1) F(X - dir, Y, st.c);
+      } else {
+        // on a wall or a trunk: it runs down
+        const run = 1 + ((Math.random() * (st.size > 1 ? 7 : 4)) | 0);
+        for (let k = 0; k < run; k++) F(X, Y + k, k === run - 1 ? '#4a0408' : st.c);
+      }
+    }
+    world.particles.stains.length = 0;
+    // pools spreading under resting corpses
+    for (const c of world.corpses) {
+      if (!c.rest || !c.pool) continue;
+      const r = Math.floor(c.pool * RS), drawn = c.poolDrawn || 0;
+      if (r <= drawn) continue;
+      const cx = c.e.body.x * RS, gy = Math.round(c.groundY * RS);
+      for (let x = -r; x <= r; x++) {
+        if (Math.abs(x) < drawn) continue;
+        const wx = (cx + x) / RS;
+        if (!world.solidAt(wx, c.groundY + 1) || world.solidAt(wx, c.groundY - 1)) continue;   // only on the ground's top
+        const edge = Math.abs(x) > r - 2;
+        F(cx + x, gy - 1, edge ? '#5a080c' : '#7a0c12');
+        if (!edge && Math.abs(x) < r * 0.6) F(cx + x, gy - 2, '#8a0e14');
+        F(cx + x, gy, '#3a0306');
+      }
+      c.poolDrawn = r;
+    }
+  }
+
   drawDecals(world) {
+    this.paintBlood(world);
+    if (this.bloodC) this.g.drawImage(this.bloodC, 0, 0, this.bloodC.width / RS, this.bloodC.height / RS);
     for (const d of world.impacts.decals) {
       const a = Math.min(1, d.t / 1.5);
       this.g.globalAlpha = 0.85 * a;
@@ -569,7 +615,8 @@ export class Renderer {
     g.setTransform(1, 0, 0, 1, ox, oy - (rot ? 10 : 0));
     if (rot) g.rotate(rot);
     if (e.fade > 0) g.globalAlpha = 1 - e.fade / 0.4;
-    g.scale(flip, hang ? -1 : 1);
+    const crush = e.crushLie ? [0.45, 1.3] : [1, 1];                    // a crushed corpse lies flattened
+    g.scale(flip * crush[0], (hang ? -1 : 1) * crush[1]);
     g.drawImage(spr, -Math.round(spr.width / 2), -spr.height + 1);
     g.restore();
     g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
@@ -642,6 +689,7 @@ export class Renderer {
       const a = e.pose.amt * Math.min(1, e.pose.t / 0.08), horiz = Math.abs(e.pose.nx) > Math.abs(e.pose.ny);
       sx *= horiz ? 1 - 0.3 * a : 1 + 0.18 * a; sy *= horiz ? 1 + 0.18 * a : 1 - 0.3 * a;
     }
+    if (e.crushLie) { sx *= 0.45; sy *= 1.3; }                          // crushed corpse: flat, spread long
     let r = rot;
     if (e.state === 'down' && e.type === 'grunt') r = (e.downSide > 0 ? 1 : -1) * Math.PI / 2;
     const flip = e.facing < 0 ? -1 : 1;
@@ -665,13 +713,19 @@ export class Renderer {
     return true;
   }
 
-  // Dying: the body topples away from the hit and breaks apart (world.stepCorpses)
+  // Corpses: the body topples away from the killing blow and lies where it comes to
+  // rest, darkened; a crushed one (blunt force) lies flattened and spread
   drawCorpse(c, time) {
-    const t = c.t, e = c.e;
-    if (t > 0.45 && Math.floor(t * 40) % 2) return;     // flicker before it breaks
-    const rot = Math.min(1, t / 0.3) * (Math.PI / 2) * c.side * (e.type === 'flyer' ? 2 : 1);
+    const e = c.e, t = c.t;
+    const rot = Math.min(1, t / 0.35) * (Math.PI / 2) * c.side * (e.type === 'flyer' ? 2 : 1);
     e.flash = t < 0.06 ? 1 : 0;
+    e.pose = null;
+    e.crushLie = e.crushed && c.landed;                                   // lying flattened through its thickness
+    const g = this.g;
+    g.save();
+    g.filter = t < 0.1 ? 'none' : 'brightness(0.55) saturate(0.7)';
     this.drawEnemy(e, time, this.world, rot);
+    g.restore();
   }
 
   // little floating words (debug only now)

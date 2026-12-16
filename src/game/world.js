@@ -241,22 +241,22 @@ export class World {
   flashSmall(text, x, y) { this.markers.push({ kind: 'text', text, x, y, t: 0.8 }); }
 
   // Dying bodies: fall under gravity, topple over, then burst into chunks.
+  // Corpses stay where they fall: thrown by the killing blow, they come to rest on the
+  // ground and bleed out into a pool (the renderer paints it). A corpse that sinks into
+  // the water is gone; only the newest few dozen are kept.
   stepCorpses(dt) {
     for (const c of this.corpses) {
       const b = c.e.body;
       c.t += dt;
-      b.vy += CFG.gravity * dt * (c.e.type === 'flyer' ? 0.7 : 1);
+      if (c.rest) { c.pool = Math.min(c.poolMax, (c.pool || 0) + dt * 7); continue; }
+      b.vy += CFG.gravity * dt * (c.e.type === 'flyer' ? 0.85 : 1);
       const r = moveBody(b, b.vx * dt, b.vy * dt, this.staticSolids, 0.2);
-      if (r.hitY > 0) b.vx = approach(b.vx, 0, 600 * dt);
-      if (c.t > 0.62 && !c.done) {
-        c.done = true;
-        const big = c.e.type === 'brute';
-        this.particles.chunks(b.x, b.y, 0, -1, c.e.colors, Math.round((big ? 22 : 12) * CFG.fxDebris), big ? 200 : 150);
-        this.particles.dust(b.x, b.y + b.hh, big ? 10 : 6, 50);
-        sfx.thud(big ? 420 : 220);
-      }
+      if (r.hitY > 0) { b.vx = approach(b.vx, 0, 900 * dt); if (!c.landed) { c.landed = true; this.particles.blood(b.x, b.y + b.hh, 0, -1, 10, 90, false); sfx.thud(c.e.body.mass > 3 ? 300 : 160); } }
+      if (c.landed && Math.abs(b.vx) < 8 && c.t > 0.4) { c.rest = true; c.poolMax = (c.e.crushed ? 11 : 7) + c.e.body.mass * 1.2; c.groundY = b.y + b.hh; }
+      if (this.level.voidY && b.y > this.level.voidY) c.sunk = true;
     }
-    this.corpses = this.corpses.filter((c) => !c.done);
+    this.corpses = this.corpses.filter((c) => !c.sunk);
+    if (this.corpses.length > 40) this.corpses.splice(0, this.corpses.length - 40);
   }
 
   // A hanging cage drops: its chain was cut.
@@ -569,6 +569,13 @@ export class World {
   damage(e, dmg, x, y, dx, dy, kind, meta = {}) {
     const harmless = kind === 'slice' || kind === 'stab' || kind === 'whip';
     if (e.dead || (!harmless && dmg < 0.5)) return;
+    // blood: every real hit bleeds, scaled by the damage; blunt force (the Mauler, slams,
+    // bodies smashed into stone) bursts it out in fat drops
+    const blunt = kind === 'smash' || kind === 'slam' || kind === 'wall' || kind === 'impact' || kind === 'dive' || kind === 'body' || kind === 'whiplash' || (meta.source === 'chain' && this.head === 'mauler');
+    { const n = Math.round(Math.min(40, 4 + dmg * (blunt ? 1.4 : 0.7)) * CFG.fxDebris), sp = blunt ? 240 : 170;
+      this.particles.blood(x, y, dx || 0, (dy || 0) - 0.3, harmless && dmg < 3 ? Math.ceil(n * 0.4) : n, sp, blunt);
+      if (blunt && dmg > 8) { this.hitstop.add(0.035 * CFG.hitStop); this.camera.shake(0.12); }
+      e.lastBlunt = blunt; e.lastHitDir = { x: dx || 0, y: dy || 0 }; }
     if (harmless) { e.flash = 0.08; e.interrupt(); this.impacts.hit({ kind, x, y, nx: dx, ny: dy, speed: meta.speed, mass: e.body.mass, moverMass: meta.moverMass, dmg: Math.min(dmg, 30), target: e, source: meta.source, colors: e.colors }); return; }
     e.hp -= dmg;
     e.flash = 0.1;
@@ -606,6 +613,15 @@ export class World {
     e.dead = true;
     this.releaseToken(e);
     const b = e.body;
+    // the death itself: a burst of blood out of the body, gibs, and on a blunt kill a
+    // crushing beat (longer hit-stop, a hard shake, the body flattened)
+    { const blunt = !!e.lastBlunt, big = e.body.mass > 3, d = e.lastHitDir || { x: 0, y: -1 };
+      const n = Math.round((blunt ? 70 : 40) * (big ? 1.5 : 1) * CFG.fxDebris);
+      this.particles.blood(b.x, b.y, d.x, d.y - 0.4, n, blunt ? 300 : 210, true);
+      this.particles.blood(b.x, b.y - 2, 0, -1, Math.round(n * 0.4), 160, blunt);
+      this.particles.chunks(b.x, b.y, d.x, d.y - 0.5, ['#7a0c12', '#4a060a', '#b8a8a0', ...e.colors.slice(0, 2)], Math.round((blunt ? 14 : 7) * CFG.fxDebris), blunt ? 260 : 170);
+      if (blunt) { this.hitstop.add(0.09 * CFG.hitStop); this.camera.shake(big ? 0.55 : 0.4); sfx.thud(big ? 520 : 360); }
+      e.crushed = blunt && Math.random() < 0.85; }
     // a beaten creature of the open world: drop what it carried, and a unique one stays beaten
     if (e.drops) {
       // over water, what it carried washes up on the nearest dry ground
