@@ -97,20 +97,28 @@ export function bladeSprites() {
       const S = 80, c = document.createElement('canvas');
       c.width = S; c.height = S;
       const g = c.getContext('2d', { willReadFrequently: true });
-      g.translate(S / 2, S / 2); g.rotate(a); if (f) g.scale(1, -1); g.scale(1.64, 1.64);
-      // blade body
-      g.fillStyle = PAL.blade;
-      g.beginPath(); g.moveTo(0, -1.5);
-      g.quadraticCurveTo(8, -11, 16, -5);
-      g.quadraticCurveTo(9, -6.5, 2.5, 2);
+      g.translate(S / 2, S / 2); g.rotate(a); if (f) g.scale(1, -1); g.scale(1.55, 1.55);
+      // a scythe: a short ash snath off the chain, an iron collar, and a long crescent
+      // blade swept back from its end, tip pointing toward the chain
+      g.fillStyle = '#3a2416'; g.fillRect(-4, -1.4, 13, 2.8);           // snath
+      g.fillStyle = '#7a5232'; g.fillRect(-4, -1.4, 13, 1.1);
+      g.fillStyle = PAL.ironDD; g.fillRect(7.5, -2.2, 3, 4.4);          // collar
+      g.fillStyle = PAL.ironL; g.fillRect(7.5, -2.2, 3, 0.8);
+      g.fillStyle = PAL.bladeS;                                         // blade, dark spine side
+      g.beginPath(); g.moveTo(8, 0.5);
+      g.quadraticCurveTo(16, -12, -7, -19.5);                           // spine to the tip
+      g.quadraticCurveTo(3, -9, 7.5, 2.2);                             // cutting edge back
       g.closePath(); g.fill();
-      // spine shadow
-      g.strokeStyle = PAL.bladeS; g.lineWidth = 1.2;
-      g.beginPath(); g.moveTo(2.5, 1.5); g.quadraticCurveTo(9, -6, 15.5, -5); g.stroke();
-      // socket
-      g.fillStyle = PAL.ironDD; g.fillRect(-3, -2.5, 5, 5);
-      g.fillStyle = PAL.ironD; g.fillRect(-2, -1.5, 3, 3);
-      g.fillStyle = PAL.ironL; g.fillRect(-2.5, -2.5, 4, 0.6);
+      g.fillStyle = PAL.blade;                                          // bright face
+      g.beginPath(); g.moveTo(8, 0);
+      g.quadraticCurveTo(13.5, -11, -6, -18.8);
+      g.quadraticCurveTo(3.8, -9.6, 7.8, 1.6);
+      g.closePath(); g.fill();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 0.8;                     // honed edge glint
+      g.beginPath(); g.moveTo(-5, -18.4); g.quadraticCurveTo(3.4, -9.4, 7.6, 0); g.stroke();
+      // socket where the chain joins
+      g.fillStyle = PAL.ironDD; g.fillRect(-6, -2, 3, 4);
+      g.fillStyle = PAL.ironL; g.fillRect(-6, -2, 3, 0.7);
       // threshold to hard pixels
       const d = g.getImageData(0, 0, S, S);
       for (let p = 0; p < d.data.length; p += 4) d.data[p + 3] = d.data[p + 3] > 110 ? 255 : 0;

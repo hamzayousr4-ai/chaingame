@@ -60,10 +60,9 @@ export function paintHead(g, kind, ang, flip, time) {
       P(-6, 11, '#ffe0a0'); P(-5, 12, BZ[3]); P(-4, 13, BZ[2]);          // barb
     } else {
       // the Iron Mauler, 1.5x: a near-black iron ball, long bone-white spikes, an iron
-      // collar where the chain is riveted on; it turns as it goes
+      // collar where the chain is riveted on
       g.rotate(ang);
       for (let i = -10; i <= -6; i++) { P(i, -2, '#4a4652', 1, 3); P(i, -2, '#7a7684'); }   // collar
-      g.rotate(time * 5 * (flip || 1));
       const R = 7;
       for (let k = 0; k < 8; k++) {
         const q = (k / 8) * Math.PI * 2, c = Math.cos(q), s2 = Math.sin(q);
