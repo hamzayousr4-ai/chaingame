@@ -106,7 +106,8 @@ export class Input {
       if (anyPad) this.device = 'pad';
       if (this.device === 'pad') {
         if (Math.abs(lx) > 0) kx = lx;
-        if (ly > 0.55) ky = 1;
+        if (ly > 0.55) { ky = 1; if (!this._padDown) this.pressed.down = true; }
+        this._padDown = ly > 0.55;
         const rmag = Math.hypot(rx, ry), lmag = Math.hypot(lx, ly);
         if (rmag > 0.3) this.aimStick = { x: rx / rmag, y: ry / rmag, active: true };
         else if (lmag > 0.3) this.aimStick = { x: lx / lmag, y: ly / lmag, active: true };

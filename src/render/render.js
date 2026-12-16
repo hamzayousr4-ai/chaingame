@@ -559,7 +559,9 @@ export class Renderer {
       else if (wall) { fx = hx - (off ? 5 : 2); fy = off ? FEET - 2 : FEET - 6; }
       else if (kick) { fx = hx - (off ? 4 : 0); fy = FEET - 8; }
       else if (running) { fx = hx + Math.sin(ph + off) * 7; fy = FEET - Math.max(0, -Math.cos(ph + off)) * 5; }
-      else if (hero.fastFall) { fx = hx + (off ? -1 : 1); fy = FEET - 2; }
+      else if (hero.anim === 'slamWind' || hero.anim === 'roll') { fx = hx + (off ? -2 : 3); fy = FEET - 9; }
+      else if (hero.fastFall) { fx = hx + (off ? -1 : 1); fy = FEET; }
+      else if (hero.anim === 'climb') { fx = hx - (off ? 4 : 1); fy = off ? FEET - 9 : FEET - 2; }
       else if (swinging) { fx = hx - Math.sign(b.vx * f) * 3 + (off ? -2 : 2); fy = FEET - 1; }
       else if (!ground) { fx = hx + (off ? -3 : 3); fy = b.vy < 0 ? FEET - 6 + (off ? 2 : 0) : FEET - 2; }
       else fx = hx + (off ? -2 : 2);
@@ -603,10 +605,13 @@ export class Renderer {
       g.fillRect(half(s.x), half(s.y), (i < 3 ? 2 : 1) / RS, 1 / RS);
     }
     const sq = hero.squash, sy = 1 - sq, sx = 1 + sq * 0.6;
+    // a landing roll spins the whole body once, forward
+    const rot = hero.anim === 'roll' ? Math.min(1, hero.animT / 0.28) * Math.PI * 2 * hero.facing : 0;
     const draw = (spr, x, y, lean, alpha) => {
       g.globalAlpha = alpha;
       // hi-res: drop to 1:1 screen pixels for the hero
       g.setTransform(sx, 0, -lean * sy, sy, Math.round((x + cam.ox) * RS), Math.round((y + cam.oy) * RS));
+      if (rot) { g.translate(0, -20); g.rotate(rot); g.translate(0, 20); }
       g.drawImage(spr, -28, -64);
       g.setTransform(RS, 0, 0, RS, cam.ox * RS, cam.oy * RS);
       g.globalAlpha = 1;
@@ -618,7 +623,7 @@ export class Renderer {
     if (blink) return;
     const spr = this.heroSprite(hero, hero.hurtFlash > 0.15 ? 'white' : null);
     draw(spr, b.x, b.y + b.hh, hero.lean, 1);
-    if (hero.fastFall) { for (let i = 0; i < 3; i++) this.px(b.x - 4 + i * 4, b.y - 18 - i * 3, '#8f8896', 1, 4); }
+    if (hero.fastFall) { for (let i = 0; i < 4; i++) { const k = (time * 30 + i * 7) % 14; this.hp(b.x - 6 + i * 4, b.y - 14 - k, '#d8e6e0', 0.5, 4); } }
     if (hero.launchGlow > 0) this.px(Math.round(b.x) - 1, Math.round(b.y) - 16, '#ffe9c4', 3, 1);
   }
 

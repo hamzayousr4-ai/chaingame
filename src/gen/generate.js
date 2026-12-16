@@ -22,7 +22,9 @@ export const BIOMES = [
   { id: 'shaft', name: 'The Shaft', flow: 'U', len: [4, 4], tier: 3, branches: 0, pieces: true },
   { id: 'rampart', name: 'The Rampart', flow: 'R', len: [5, 5], tier: 4, branches: 1, outdoor: true, pieces: true },
   { id: 'hall', name: "The Keeper's Hall", flow: 'R', len: [4, 4], tier: 5, branches: 1, end: 'boss', pieces: true },
-  // the open world (handmade areas, not generated runs)
+];
+// the open world: handmade areas, never part of a generated run
+export const AREAS = [
   { id: 'forest', name: 'The Drowned Forest', flow: 'R', tier: 1, outdoor: true, pieces: true, chasm: true, world: true },
 ];
 
@@ -56,7 +58,7 @@ const pool = (biome, type) => {
   const all = library().filter((r) => r.type === type && (r.biomes.includes(biome) || r.biomes.includes('*')));
   const joins = all.filter((r) => r.join);
   if ((type === 'start' || type === 'exit') && joins.length) return joins;
-  const B = BIOMES.find((b) => b.id === biome);
+  const B = [...BIOMES, ...AREAS].find((b) => b.id === biome);
   if (B && B.pieces && type !== 'treasure' && type !== 'elite') return all.filter((r) => r.piece);
   return all.filter((r) => !r.piece || r.join);
 };
@@ -454,7 +456,7 @@ export function debugAttempt(runSeed, biomeIndex, attempt = 0) {
 
 // for authoring: one piece between its biome's start and exit
 export function debugPieces(biomeId, ids) {
-  const bi = BIOMES.findIndex((q) => q.id === biomeId), B = BIOMES[bi];
+  const ALL = [...BIOMES, ...AREAS], bi = ALL.findIndex((q) => q.id === biomeId), B = ALL[bi];
   const rng = new RNG(1);
   const seq = ids.map((id) => library().find((t) => t.id === id));
   if (seq.some((t) => !t)) return { problems: ['unknown piece'] };
@@ -474,7 +476,7 @@ export function debugPieces(biomeId, ids) {
 // as the generated levels (collision, rings, markers, decor, supports), the water
 // line as its hazard. Checks are reported, not fatal: the map is the design.
 export function buildArea(biomeId, def) {
-  const bi = BIOMES.findIndex((q) => q.id === biomeId), B = BIOMES[bi];
+  const ALL = [...BIOMES, ...AREAS], bi = ALL.findIndex((q) => q.id === biomeId), B = ALL[bi];
   const t = parsePiece({ id: def.id, type: 'rest', biomes: [biomeId], piece: true, edges: { L: 'wall', R: 'wall' }, rows: def.rows });
   const placed = [{ t, x: 0, y: 0, W: t.W, H: t.H, type: 'start', main: true, idx: 0, dIn: null, dOut: null }];
   const r = build(B, bi, 'world', placed, new RNG(hashSeed(def.id)), true);

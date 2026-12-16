@@ -44,6 +44,13 @@ export class Hero {
     this.wallChain = 0;
     this.lastKickBox = null;
     this.wasGround = false;
+    // movement overhaul: sprint build-up, slam, bark climbing, rolls, and the animation state
+    this.runT = 0;             // s spent running one way on the ground
+    this.slam = null;          // { phase: 'wind'|'drop', t }
+    this.slamBounce = 0;       // jump window after a slam lands
+    this.hops = 0;             // climbing kicks used since the ground
+    this.roll = 0;             // landing roll timer
+    this.anim = 'idle'; this.animT = 0; this.landT = 0; this.swingRelease = 0;
     // little scarf tail, purely visual
     this.scarf = Array.from({ length: 7 }, () => ({ x: x, y: y, ox: x, oy: y }));
   }
@@ -153,11 +160,17 @@ export class Hero {
     } else {
       // after a wall jump, briefly ignore input back toward the wall so you actually leave it
       const mxEff = this.wallLock > 0 && mx === this.lastWallDir ? 0 : mx;
-      const target = mxEff * CFG.heroRun;
+      // running builds to a sprint; turning, stopping or a wall resets it (the air keeps it)
+      if (b.onGround) {
+        if (mxEff && Math.sign(b.vx) === mxEff && Math.abs(b.vx) > CFG.heroRun * 0.85 && this.wallDir !== mxEff) this.runT += dt;
+        else if (!mxEff || Math.sign(b.vx) !== mxEff) this.runT = 0;
+      }
+      const build = Math.min(1, this.runT / CFG.sprintBuild);
+      const target = mxEff * (CFG.heroRun + (CFG.heroSprint - CFG.heroRun) * build * build);
       // A taut chain to something heavier drags you: feet slide instead of gripping.
       const dragged = hooked && chain.pathLen >= chain.len * 0.98 && chain.a.kind === 'body' && chain.a.body.mass > b.mass;
       const grip = dragged ? 0.15 : 1;
-      const fast = Math.abs(b.vx) > CFG.heroRun * 1.15;
+      const fast = Math.abs(b.vx) > Math.max(CFG.heroRun, Math.abs(target)) * 1.15;
       if (b.onGround && fast && Math.sign(mxEff) !== -Math.sign(b.vx)) {
         // momentum slide: landing or swinging in fast carries you along the floor
         this.sliding = true;
@@ -184,14 +197,27 @@ export class Hero {
     }
     b.vy += CFG.gravity * gMul * dt;
     if (this.wallSliding) {
-      b.vy = Math.min(b.vy, 95);
+      b.vy = Math.min(b.vy, this.onBark(this.wallBox) ? 55 : 95);
       if (Math.random() < dt * 25) w.particles.dust(b.x + this.wallDir * b.hw, b.y - 4, 1, 10);
       sfx.scrape(160);
     }
     // fast-fall dive: hold down in the air (not while hooked) to drop onto enemies
-    this.fastFall = !b.onGround && input.moveY > 0 && !hooked;
-    if (this.fastFall) b.vy = approach(b.vy, 640, 2600 * dt);
+    // slam: press down in the air. A beat of hang, then straight down hard.
+    if (input.pressed.down && !b.onGround && !hooked && !this.slam && !this.wallSliding) {
+      this.slam = { phase: 'wind', t: 0.09 }; b.vx *= 0.25; b.vy = -60; this.squash = 0.12; this.jumping = false;
+      sfx.jump();
+    }
+    if (this.slam) {
+      if (hooked || b.onGround && this.slam.phase === 'wind') this.slam = null;
+      else if (this.slam.phase === 'wind') { b.vy = approach(b.vy, 0, 1200 * dt); b.vx *= Math.max(0, 1 - dt * 12); this.slam.t -= dt; if (this.slam.t <= 0) { this.slam.phase = 'drop'; this.squash = -0.3; } }
+      else { b.vy = CFG.slamSpeed; b.vx = approach(b.vx, mx * 60, 600 * dt); if (Math.random() < dt * 50) w.particles.dust(b.x, b.y - b.hh, 1, 8); }
+    }
+    this.fastFall = !!(this.slam && this.slam.phase === 'drop');
     if (b.vy > 900) b.vy = 900;
+    this.slamBounce = Math.max(0, this.slamBounce - dt);
+    this.roll = Math.max(0, this.roll - dt);
+    this.swingRelease = Math.max(0, this.swingRelease - dt);
+    if (b.onGround) this.hops = 0;
     const sp = Math.hypot(b.vx, b.vy);
     if (sp > 950) { b.vx *= 950 / sp; b.vy *= 950 / sp; }
 
@@ -201,9 +227,19 @@ export class Hero {
     if (this.jumpBuf > 0) {
       if (this.coyote > 0) {
         b.vy = -CFG.heroJump; this.coyote = 0; this.jumpBuf = 0; this.jumping = true; this.squash = -0.14;
+        // a jump right out of a slam bounces you high; a jump at sprint goes long and a touch lower
+        if (this.slamBounce > 0) { b.vy = -CFG.heroJump * 1.35; this.slamBounce = 0; w.particles.ring(b.x, b.y + b.hh); this.launchGlow = 0.3; }
+        else if (this.runT > CFG.sprintBuild * 0.8) { b.vx *= 1.06; b.vy = -CFG.heroJump * 0.96; }
         // slide-jump: jumping out of a momentum slide keeps the speed and adds a little
         if (this.slideJumpWindow > 0) { b.vx *= 1.08; b.vy -= 30; w.particles.sparks(b.x, b.y + b.hh, 0, -1, 4, 90); }
         b.onGround = false; sfx.jump(); w.particles.dust(b.x, b.y + b.hh, 4);
+      } else if (this.wallCoyote > 0 && !hooked && this.onBark(this.wallBoxCoyote) && mx === this.lastWallDir && this.hops < CFG.barkHops) {
+        // climbing a trunk: holding into the bark, a jump is a kick straight up it
+        this.hops++;
+        b.vy = -330 * Math.pow(0.94, this.hops - 1); b.vx = -this.lastWallDir * 25;
+        this.wallCoyote = 0; this.jumpBuf = 0; this.jumping = false; this.squash = -0.12; this.climbKick = 0.2;
+        w.particles.dust(b.x + this.lastWallDir * b.hw, b.y + 4, 3, 30);
+        sfx.wallJump();
       } else if (this.wallCoyote > 0 && !hooked) {
         const away = -this.lastWallDir;
         // chaining jumps off the SAME wall loses height each time; switching walls or landing resets it
@@ -216,8 +252,12 @@ export class Hero {
         w.particles.dust(b.x - away * b.hw, b.y + 2, 6, 50);
         sfx.wallJump();
       } else if (hooked) {
+        // letting go of a swing keeps every bit of its speed, plus a little lift
         chain.release();
-        b.vy = Math.min(b.vy, 0) - 180; this.jumpBuf = 0; this.jumping = false;
+        const sp0 = Math.hypot(b.vx, b.vy);
+        b.vx *= 1.1; b.vy = Math.min(b.vy, 0) - 180; this.jumpBuf = 0; this.jumping = false;
+        this.swingRelease = 0.35; this.runT = sp0 > 300 ? CFG.sprintBuild : this.runT;
+        if (sp0 > 300) { this.launchGlow = 0.25; w.particles.sparks(b.x, b.y, -Math.sign(b.vx), 0, 5, 140); }
         sfx.jump();
       }
     }
@@ -249,7 +289,67 @@ export class Hero {
     if (this.yankPose > 0) target = this.aim.x * 0.4;
     this.lean += (target - this.lean) * Math.min(1, dt * 14);
     // skid dust when reversing at speed
-    if (b.onGround && mx && Math.sign(mx) !== Math.sign(b.vx) && Math.abs(b.vx) > 110 && Math.random() < dt * 30) { w.particles.dust(b.x, b.y + b.hh, 1, 40); sfx.scrape(Math.abs(b.vx) * 0.6); }
+    this.skidding = b.onGround && mx && Math.sign(mx) !== Math.sign(b.vx) && Math.abs(b.vx) > 110;
+    if (this.skidding && Math.random() < dt * 30) { w.particles.dust(b.x, b.y + b.hh, 1, 40); sfx.scrape(Math.abs(b.vx) * 0.6); }
+    this.climbKick = Math.max(0, (this.climbKick || 0) - dt);
+    this.landT = Math.max(0, this.landT - dt);
+    this.updateAnim(dt, swinging, hooked);
+  }
+
+  // Which animation the hero is in. The renderer plays frames of this name;
+  // animT is the time since it began, so one-shots (land, kick) play from the start.
+  updateAnim(dt, swinging, hooked) {
+    const b = this.body, chain = this.world.chain;
+    let a;
+    if (this.dead) a = 'hurt';
+    else if (this.hurtFlash > 0) a = 'hurt';
+    else if (this.slam) a = this.slam.phase === 'wind' ? 'slamWind' : 'slam';
+    else if (this.throwPose > 0) a = 'throw';
+    else if (swinging) a = 'swing';
+    else if (hooked && !b.onGround && chain.a.kind === 'static' && this._input && this._input.held.reel) a = 'zip';
+    else if (this.wallSliding) a = 'wallSlide';
+    else if (this.climbKick > 0) a = 'climb';
+    else if (this.wallKick > 0) a = 'wallKick';
+    else if (this.roll > 0) a = 'roll';
+    else if (b.onGround) {
+      if (this.landT > 0) a = 'land';
+      else if (this.sliding) a = 'slide';
+      else if (this.skidding) a = 'skid';
+      else if (Math.abs(b.vx) > CFG.heroRun * 1.15) a = 'sprint';
+      else if (Math.abs(b.vx) > 20) a = 'run';
+      else a = 'idle';
+    } else if (b.vy < -120) a = 'rise';
+    else if (b.vy < 120) a = 'apex';
+    else a = 'fall';
+    if (a !== this.anim) { this.anim = a; this.animT = 0; } else this.animT += dt;
+  }
+
+  // Is this wall a tree's bark (a trunk you can climb by kicks)?
+  onBark(box) {
+    const T = this.world.level && this.world.level.trunks;
+    if (!box || !T) return false;
+    const cx = box.x + box.w / 2, cy = this.body.y;
+    return T.some((t) => cx >= t.x - 1 && cx <= t.x + t.w + 1 && cy >= t.y - 4 && cy <= t.y + t.h);
+  }
+
+  // A slam lands: a shockwave that throws nearby enemies up and stuns them.
+  slamLand() {
+    const b = this.body, w = this.world;
+    this.slam = null; this.slamBounce = 0.22; this.squash = 0.35;
+    w.camera.kick(0, 1, 3); w.camera.shake(0.35); w.hitstop.add(0.05 * CFG.hitStop);
+    w.particles.ring(b.x, b.y + b.hh);
+    w.particles.dust(b.x - 6, b.y + b.hh, 6, 90); w.particles.dust(b.x + 6, b.y + b.hh, 6, 90);
+    if (w.critters) w.critters.shake(b.x, b.y, 1);
+    sfx.hardLand(900);
+    for (const e of w.enemies) {
+      if (e.dead) continue;
+      const dx = e.body.x - b.x, dy = e.body.y - b.y;
+      if (Math.abs(dx) > 44 || Math.abs(dy) > 26) continue;
+      const dir = Math.sign(dx) || 1;
+      e.body.vx = dir * 170; e.body.vy = -260; e.stun = Math.max(e.stun || 0, 0.8);
+      w.damage(e, 12, e.body.x, e.body.y + e.body.hh, dir, -1, 'slam', { speed: CFG.slamSpeed, source: 'hero', moverMass: b.mass });
+    }
+    w.events.push({ t: w.time, type: 'hero', kind: 'slam', x: Math.round(b.x), y: Math.round(b.y) });
   }
 
   move(dt) {
@@ -258,7 +358,13 @@ export class Hero {
     const vyIn = b.vy;
     const r = moveBody(b, b.vx * dt, b.vy * dt, w.solidsFor(b, this), 0, w.chain.state === 'hooked' && w.chain.heroAttached ? 0 : 9);
     const ground = r.hitY > 0;
-    if (ground && !this.wasGround && vyIn > 120) {
+    if (ground && !this.wasGround && this.slam && this.slam.phase === 'drop') this.slamLand();
+    else if (ground && !this.wasGround && vyIn > 380 && Math.abs(b.vx) > 150 && this._input && Math.sign(this._input.moveX) === Math.sign(b.vx)) {
+      // a fast landing while running on: roll through it and keep the speed
+      this.roll = 0.28; this.squash = 0.1; this.runT = Math.max(this.runT, CFG.sprintBuild * 0.7);
+      w.particles.dust(b.x, b.y + b.hh, 4, 40); sfx.land(vyIn * 0.6);
+    } else if (ground && !this.wasGround && vyIn > 120) {
+      if (vyIn > 250) this.landT = Math.min(0.18, vyIn / 3000);
       // landing reads by height: a soft tap, a dust puff, or a hard landing with a dip and a thump
       this.squash = Math.min(0.32, vyIn / 2000);
       if (vyIn > 250) { sfx.land(vyIn); w.particles.dust(b.x, b.y + b.hh, Math.round(2 + vyIn / 90), 20 + vyIn / 12); }

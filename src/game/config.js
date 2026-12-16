@@ -22,6 +22,10 @@ export const DEFAULTS = {
   stabCooldown: 1.2,    // s before the same enemy can be stab-damaged again     // chain must come back to this fraction of max length before it can be thrown again
   heroMass: 3,
   heroRun: 140,
+  heroSprint: 215,      // top speed after running a while
+  sprintBuild: 0.8,     // s of running to reach it
+  slamSpeed: 820,       // px/s straight down
+  barkHops: 5,          // climbing kicks up a trunk before you must touch ground
   heroAccelGround: 1500,
   heroAccelAir: 800,
   heroFriction: 1700,
