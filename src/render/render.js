@@ -1,6 +1,7 @@
 // Draws the view (320x180 world units at 2x = a 640x360 canvas). Everything
 // snaps to whole canvas pixels; the main loop scales that canvas to the screen
 // by a whole number with nearest-neighbour, so pixels stay even and sharp.
+import { drawBlades } from './grass.js';
 import { VW as W, VH as H } from './scene.js';
 import { linkSprite, LINK_SPRITE_SIZE, LINK_PITCH } from './chainArt.js';
 import { enemySprite } from './enemyArt.js';
@@ -162,6 +163,8 @@ export class Renderer {
     this.drawHero(world.hero, time);
     hb0.y -= ho;
     if (!behind) this.drawChain(world.chain);
+    // loose grass in front of everyone's feet
+    drawBlades(g, world.level.grass, world, time, cam, W);
     this.drawParticles(world);
     this.drawAim(world, input);
     if (world.debug) this.drawDebug(world);

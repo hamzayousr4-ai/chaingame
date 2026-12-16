@@ -10,6 +10,7 @@
 //   hall    carved wall panels, polished checkered marble floors, carpet, corbels
 // Rock darkens with its distance from open air, so a solid mass reads as volume.
 import { ART, pixels } from './assets.js';
+import { dressGround, plantBlades } from './grass.js';
 const C = 16;   // fine pixels per cell
 const SOLID = '#M-=x';
 
@@ -476,7 +477,84 @@ export function* drawTerrainSteps(canvas, L) {
       }
     }
   }
+  if (M0.smooth) yield* underground();
   g.putImageData(img, 0, 0);
+
+  // ---- the ground below the grass is not one texture: moss creeps down from the
+  // surface in pockets, roots reach into it, and larger stones sit buried at depth
+  // (each stone lit from the upper left, rimmed darker, never cut by the air) ----
+  function* underground() {
+    const opaque = (X, Y) => X >= 0 && Y >= 0 && X < CW && Y < CH && D[(Y * CW + X) * 4 + 3] > 0;
+    const get = (X, Y) => { const i = (Y * CW + X) * 4; return [D[i], D[i + 1], D[i + 2]]; };
+    const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const earthCell = (cx, cy) => at(cx, cy) === '#';
+    // how far below the open sky each pixel's column surface is (for the moss band)
+    const surfY = new Int32Array(CW).fill(-1);
+    // 1. moss pockets: just under the surface, in patches, cooler and greener in shadow
+    const mossD = [44, 62, 46], mossL = [70, 92, 56];
+    for (const r of surfRuns) {
+      if (at(r.x0, r.y) === 'M') continue;
+      for (let X = r.x0 * C; X < (r.x1 + 1) * C; X++) {
+        const sy = rampAt(X, r.y * C) ?? r.y * C;
+        const reach = 3 + Math.floor(vnoise(X / 9, r.y, s0 + 70) * 22);       // pockets of different depth
+        if (vnoise(X / 14, r.y * 3, s0 + 71) < 0.38) continue;                 // not everywhere
+        for (let k = 2; k < reach; k++) {
+          const Y = Math.ceil(sy) + k;
+          if (!opaque(X, Y) || !earthCell(Math.floor(X / C), Math.floor(Y / C))) break;
+          const t = 1 - k / reach, n = h2(X, Y, s0 + 72);
+          if (n > 0.35 + t * 0.6) continue;                                    // ragged lower edge
+          set(X, Y, mix(get(X, Y), n < 0.2 && k < 6 ? mossL : mossD, 0.6 * t + 0.3));
+        }
+      }
+    }
+    yield;
+    // 2. roots: thin dark threads from the grass down into the soil
+    for (const r of surfRuns) {
+      if (at(r.x0, r.y) === 'M') continue;
+      for (let X0 = r.x0 * C + 6 + Math.floor(h2(r.x0, r.y, s0 + 73) * 30); X0 < (r.x1 + 1) * C - 6; X0 += 26 + Math.floor(h2(X0, r.y, s0 + 74) * 60)) {
+        let x = X0, y = Math.ceil(rampAt(X0, r.y * C) ?? r.y * C) + 3;
+        const len = 8 + Math.floor(h2(X0, 1, s0 + 75) * 26);
+        for (let k = 0; k < len; k++) {
+          if (!opaque(x, y) || !earthCell(Math.floor(x / C), Math.floor(y / C))) break;
+          set(x, y, k < len * 0.6 ? [52, 38, 36] : [64, 48, 42]);
+          if (k % 3 === 2 && h2(x, k, s0 + 76) < 0.35) set(x + (h2(k, x, s0 + 77) < 0.5 ? -1 : 1), y, [44, 32, 32]);   // a side hair
+          y++; if (h2(X0, k, s0 + 78) < 0.3) x += h2(k, X0, s0 + 79) < 0.5 ? -1 : 1;
+        }
+      }
+    }
+    yield;
+    // 3. buried stones, bigger and darker the deeper they lie
+    const rock = M0.rock || pierPal;
+    for (let cy = 1; cy < H - 1; cy++) {
+      if ((cy & 3) === 0) yield;
+      for (let cx = 1; cx < W - 1; cx += 2) {
+        const dp = depth[cy * W + cx];
+        if (dp < 2 || dp > 4 || !earthCell(cx, cy) || h2(cx, cy, s0 + 80) > 0.2) continue;
+        const rx = 5 + Math.floor(h2(cx, cy, s0 + 81) * (4 + dp * 2)), ry = Math.max(4, Math.round(rx * (0.55 + h2(cy, cx, s0 + 82) * 0.3)));
+        const ox = cx * C + Math.floor(h2(cx, cy, s0 + 83) * C * 1.5), oy = cy * C + Math.floor((h2(cy, cx, s0 + 84) - 0.5) * C * 1.6);
+        // the whole stone must sit inside earth (corners checked) and stay clear of the air
+        let ok = true;
+        for (const [dx, dy] of [[-rx - 3, -ry - 3], [rx + 3, -ry - 3], [-rx - 3, ry + 3], [rx + 3, ry + 3], [0, -ry - 4]]) if (!earthCell(Math.floor((ox + dx) / C), Math.floor((oy + dy) / C)) || !opaque(ox + dx, oy + dy)) { ok = false; break; }
+        if (!ok) continue;
+        const base = mix(rock[Math.floor(h2(cx, cy, s0 + 85) * rock.length)], [70, 54, 58], 0.3 + h2(cy, cx, s0 + 88) * 0.3);
+        const dk = 0.4 + 0.4 * Math.max(0, 1 - ((dp - 1) * C) / 48);              // the same depth falloff as the soil around it
+        for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++) {
+          // a lumpy ellipse
+          const q = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) + (vnoise((ox + dx) / 4, (oy + dy) / 4, s0 + 86) - 0.5) * 0.18;
+          if (q > 1) continue;
+          let c = base;
+          const lit = -(dx / rx) - (dy / ry);
+          if (q > 0.8) c = shade(c, 0.58);                                     // its darker rim (no black outline)
+          else if (lit > 0.55) c = add(c, 22);
+          else if (lit > 0.2) c = add(c, 8);                                   // lit shoulder, a little warmer
+          else if (lit < -0.6) c = mix(shade(c, 0.78), [40, 44, 64], 0.2);       // shadow side, cooler
+          if (q < 0.8 && h2(ox + dx, oy + dy, s0 + 87) < 0.05) c = add(c, -10);  // grain
+          set(ox + dx, oy + dy, shade(c, dk));
+        }
+        cx += 2 + Math.floor(h2(cx, cy, s0 + 89) * 4);
+      }
+    }
+  }
 
   // ---- 3. constructions that sit on the material (canvas is 1:1 fine pixels here) ----
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
@@ -538,6 +616,11 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
     else { g.save(); g.translate(Math.round(x) + e.w, Math.round(y)); g.scale(-1, 1); g.drawImage(im, 0, 0); g.restore(); }
   };
   const pick = (list, k) => list[Math.floor(h2(k, 77, s0) * list.length)];
+  // living grass (smooth biomes): the runs in fine pixels with their surface curve
+  const smooth = MATS[L.biome] && MATS[L.biome].smooth;
+  const runsF = runs.map((r) => ({ a: r.x0 * C, b: (r.x1 + 1) * C, y: r.y, top: r.y * C }));
+  const surf = (X, r) => rampAt(X, r.top) ?? r.top;
+  if (smooth) dressGround(g, runsF, surf, s0, 'back');           // behind the main edge
   for (const r of runs) {
     const top = r.y * C, a = r.x0 * C, b = (r.x1 + 1) * C;
     // grass along the whole run, its band on the surface line
@@ -548,10 +631,14 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
       // on a ramp the grass is laid a column at a time along the curve
       let bent = false;
       for (let X = x; X < x + w && !bent; X++) { const sy = rampAt(X, top); if (sy !== null && Math.abs(sy - top) > 0.5) bent = true; }
-      if (!bent) g.drawImage(I[e.img], 4, 0, w, e.h, x, top - e.band, w, e.h);
+      // variants: each piece of cap starts at a different point in its strip and is
+      // sometimes mirrored, so the eye finds no repeating seam
+      const sx0 = 4 + Math.floor(h2(x, r.y, s0 + 61) * Math.max(1, e.w - 8 - w)), flip = h2(x, r.y, s0 + 62) < 0.5;
+      if (!bent && !flip) g.drawImage(I[e.img], sx0, 0, w, e.h, x, top - e.band, w, e.h);
       else for (let X = x; X < x + w; X++) {
         const sy = rampAt(X, top), yy = sy === null ? top : Math.round(sy);
-        g.drawImage(I[e.img], 4 + X - x, 0, 1, e.h, X, yy - e.band, 1, e.h);
+        const sx = flip ? sx0 + (w - 1 - (X - x)) : sx0 + X - x;
+        g.drawImage(I[e.img], sx, 0, 1, e.h, X, yy - e.band, 1, e.h);
       }
       x += w;
     }
@@ -576,6 +663,10 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
         put(e, px, top - e.h + (list === E.bush ? 3 : 4), h2(px, 9, s0) < 0.5);
       }
     }
+  }
+  if (smooth) {
+    const worn = dressGround(g, runsF, surf, s0, 'front');
+    L.grass = plantBlades(runsF, surf, worn, s0);
   }
   // roots under overhangs
   if (E.roots) {
