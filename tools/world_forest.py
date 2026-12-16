@@ -86,7 +86,7 @@ for y in (20, 21, 22): at(276, y, 'x')       # cracked bark: the hollow is behin
 rect(277, 18, 282, 23, '.'); at(280, 23, '$')   # the hollow
 SECRETS.append([277, 18, 282, 23])              # hidden behind bark until the crack is torn out
 rect(277, 24, 282, 24)
-at(296, 44, 'X')
+at(296, 44, 'X')                            # the far end: the level checker's goal (not drawn: the world has no portals)
 
 # the forest's creatures, few and placed: Mire Leeches in the open water (the log's
 # break, between the islands) and the Hanging Widow under the long bough the island
@@ -104,6 +104,16 @@ fg('fern', 3, 44); fg('reeds_a', 24, 44); fg('reeds_b', 63, 52, True)
 fg('post', 113, WATER); fg('reeds_c', 119, WATER); fg('reeds_a', 140, WATER, True)
 fg('fern', 152, 48, True); fg('reeds_b', 186, 53); fg('reeds_c', 212, 53, True)
 fg('fern', 248, 51); fg('reeds_a', 270, 45); fg('fern', 292, 45, True)
+# open sky above everything: the level's top edge sits far higher than any jump,
+# swing or throw can carry you, so you never bump into it
+SKY = 40
+g = [['.'] * W for _ in range(SKY)] + g
+TRUNKS = [[x0, y0 + SKY, x1, y1 + SKY] for x0, y0, x1, y1 in TRUNKS]
+SECRETS = [[x0, y0 + SKY, x1, y1 + SKY] for x0, y0, x1, y1 in SECRETS]
+FG = [[k, x, y + SKY, f] for k, x, y, f in FG]
+FOES = [[k, x, y + SKY, a, b] for k, x, y, a, b in FOES]
+GIFTS = [[i, x, y + SKY] for i, x, y in GIFTS]
+WATER += SKY
 rows = [''.join(r) for r in g]
 out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src/world/forest-map.js')
 os.makedirs(os.path.dirname(out), exist_ok=True)
