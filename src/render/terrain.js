@@ -10,7 +10,7 @@
 //   hall    carved wall panels, polished checkered marble floors, carpet, corbels
 // Rock darkens with its distance from open air, so a solid mass reads as volume.
 import { ART, pixels, PILLARS } from './assets.js';
-import { dressGround, plantBlades } from './grass.js';
+import { dressGround, plantBlades, GRASS_PALS } from './grass.js';
 import { geologyFor, geologyView, rockPixel, placeFormations } from './geology.js';
 const C = 16;   // fine pixels per cell
 const SOLID = '#M-=x';
@@ -1076,7 +1076,7 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
   const smooth = MATS[L.biome] && MATS[L.biome].smooth;
   const runsF = runs.map((r) => ({ a: r.x0 * C, b: (r.x1 + 1) * C, y: r.y, top: r.y * C }));
   const surf = (X, r) => rampAt(X, r.top) ?? r.top;
-  if (smooth) dressGround(g, runsF, surf, s0, 'back');           // behind the main edge
+  if (smooth) dressGround(g, runsF, surf, s0, 'back', L.biome);           // behind the main edge
   for (const r of runs) {
     const top = r.y * C, a = r.x0 * C, b = (r.x1 + 1) * C;
     // grass along the whole run, its band on the surface line
@@ -1121,8 +1121,9 @@ function placeArt(g, art, runs, L, at, solidC, s0, rampAt) {
     }
   }
   if (smooth) {
-    const worn = dressGround(g, runsF, surf, s0, 'front');
+    const worn = dressGround(g, runsF, surf, s0, 'front', L.biome);
     L.grass = plantBlades(runsF, surf, worn, s0);
+    L.grass.pal = GRASS_PALS[L.biome] || null;
   }
   // the Bridge's undersides are architecture (arch brackets), not roots: they spring in
   // pairs from either side of a pillar's capital, where the deck rests on it, and

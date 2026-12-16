@@ -20,9 +20,26 @@ const BLADE = [
 const FLOWER = [['#e6d27a', '#fff0a8'], ['#b49ad8', '#d6c4f0'], ['#e4e0d4', '#ffffff'], ['#d88a8a', '#f2b4a8']];
 const BACK = [[30, 40, 46], [38, 50, 52], [46, 60, 58]];
 const DIRT = [[78, 60, 56], [92, 72, 64], [64, 50, 48]];
+// the Drowned Forest: cool teal roots, pale sea-green tips, teal mud, pale flowers
+const PALS = {
+  forest: {
+    blade: [
+      [[22, 52, 56], [40, 92, 84], [96, 150, 118]],
+      [[26, 58, 58], [48, 104, 90], [118, 166, 128]],
+      [[20, 46, 52], [36, 84, 80], [84, 138, 112]],
+    ].map((t) => t.map(rgb)),
+    flower: [['#cfe8d8', '#ffffff'], ['#b4a8e0', '#d8d0f4'], ['#e8e0a8', '#fff4c8'], ['#9ed4c4', '#e0fff4']],
+    back: [[22, 48, 54], [28, 58, 60], [36, 70, 68]],
+    dirt: [[40, 62, 58], [48, 74, 66], [34, 52, 50]],
+  },
+};
+export const GRASS_PALS = PALS;
+let BIOME = null;
+const pal = () => PALS[BIOME] || null;
 
 // static dressing, drawn into the terrain canvas; returns the worn patches (no blades there)
-export function dressGround(g, runs, surf, s0, layer) {
+export function dressGround(g, runs, surf, s0, layer, biome) {
+  BIOME = biome; const P0 = pal(), BK = P0 ? P0.back : BACK, DT = P0 ? P0.dirt : DIRT;
   const worn = [];
   const F = (x, y, c, w = 1, h = 1) => { g.fillStyle = typeof c === 'string' ? c : rgb(c); g.fillRect(x, y, w, h); };
   for (const r of runs) {
@@ -32,7 +49,7 @@ export function dressGround(g, runs, surf, s0, layer) {
       for (let X = a + 1; X < b - 1; X += 1 + Math.floor(h2(X, r.y, s0 + 1) * 2)) {
         const sy = Math.round(surf(X, r)), hh = 3 + Math.floor(h2(X, r.y, s0 + 2) ** 1.5 * 6);
         const lean = h2(X, r.y, s0 + 3) < 0.5 ? -1 : 1;
-        for (let j = 0; j < hh; j++) F(X + (j > hh * 0.6 ? lean : 0), sy - 3 - j, BACK[j < hh * 0.4 ? 0 : j < hh * 0.8 ? 1 : 2]);
+        for (let j = 0; j < hh; j++) F(X + (j > hh * 0.6 ? lean : 0), sy - 3 - j, BK[j < hh * 0.4 ? 0 : j < hh * 0.8 ? 1 : 2]);
       }
       continue;
     }
@@ -44,8 +61,8 @@ export function dressGround(g, runs, surf, s0, layer) {
         for (let k = 0; k < w; k++) {
           const sy = Math.round(surf(X + k, r)), edge = Math.min(k, w - 1 - k);
           const th = edge < 2 ? 1 : 2 + (h2(X + k, r.y, s0 + 7) < 0.4 ? 1 : 0);
-          for (let j = 0; j < th; j++) F(X + k, sy - 2 + j, DIRT[Math.floor(h2(X + k, j, s0 + 8) * 3)]);
-          if (edge > 2 && h2(X + k, 1, s0 + 9) < 0.18) F(X + k, sy - 3, DIRT[1]);           // a lip of trodden soil
+          for (let j = 0; j < th; j++) F(X + k, sy - 2 + j, DT[Math.floor(h2(X + k, j, s0 + 8) * 3)]);
+          if (edge > 2 && h2(X + k, 1, s0 + 9) < 0.18) F(X + k, sy - 3, DT[1]);           // a lip of trodden soil
         }
       }
     }
@@ -111,14 +128,14 @@ export function drawBlades(g, G, world, time, cam, viewW) {
     // wind: two slow waves rolling across, the tips swaying, the roots still
     const wind = Math.sin(tq * 1.7 + X * 0.045) * 0.8 + Math.sin(tq * 0.8 + X * 0.012) * 0.7;
     const tip = wind * (h / 6) + G.bend[i];
-    const pal = BLADE[k < 3 ? k : 1];
+    const pal = (G.pal ? G.pal.blade : BLADE)[k < 3 ? k : 1];
     for (let j = 1; j <= h; j++) {
       const f = j / h, off = Math.round(tip * f * f);
       g.fillStyle = f < 0.35 ? pal[0] : f < 0.75 ? pal[1] : pal[2];
       g.fillRect((X + off) / 2, (Y - j) / 2, 0.5, 0.5);
     }
     if (k >= 3) {
-      const fl = FLOWER[(k - 3) % FLOWER.length], off = Math.round(tip);
+      const FL = G.pal ? G.pal.flower : FLOWER, fl = FL[(k - 3) % FL.length], off = Math.round(tip);
       g.fillStyle = fl[0]; g.fillRect((X + off - 1) / 2, (Y - h - 1) / 2, 1.5, 0.5); g.fillRect((X + off) / 2, (Y - h - 2) / 2, 0.5, 1.5);
       g.fillStyle = fl[1]; g.fillRect((X + off) / 2, (Y - h - 1) / 2, 0.5, 0.5);
     }
